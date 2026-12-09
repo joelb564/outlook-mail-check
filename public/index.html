@@ -35,6 +35,26 @@
       In Outlook on Windows the button can take up to 24 hours to appear. If "Add from File" is missing, your
       Microsoft 365 administrator has turned off custom add-ins.
     </p>
+    <h2>Optional: the Windows helper</h2>
+    <p>
+      On Windows 11 the helper adds a Microsoft Defender scan, VirusTotal lookups with your own free key, and
+      opening an attachment in Windows Sandbox (Windows 11 Pro), where it cannot reach your files or the internet.
+    </p>
+    <ol>
+      <li>
+        <a href="https://github.com/joelb564/outlook-mail-check/releases/latest">Download MailCheckHelper.exe</a>,
+        put it somewhere permanent (for example your Documents folder) and run it.
+      </li>
+      <li>
+        Windows shows "Windows protected your PC" because the program is not signed. Choose
+        <strong>More info → Run anyway</strong>.
+      </li>
+      <li>A shield icon appears next to the clock. Right-click it to turn on Windows Sandbox or set a VirusTotal key.</li>
+      <li>
+        In Outlook, check an email, then choose <strong>Scan with the Windows helper</strong>. The first time, allow
+        the new window and allow it to reach apps on this device.
+      </li>
+    </ol>
     <p class="note">
       Nothing from your email is sent anywhere. This site only serves the add-in's code.
       <a href="https://github.com/joelb564/outlook-mail-check">Source on GitHub</a>.

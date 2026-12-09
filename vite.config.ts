@@ -4,7 +4,7 @@ export default defineConfig({
   base: './',
   build: {
     outDir: 'dist',
-    rollupOptions: { input: 'taskpane.html' },
+    rollupOptions: { input: { taskpane: 'taskpane.html', helper: 'helper.html' } },
   },
   test: {
     environment: 'happy-dom',

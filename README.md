@@ -47,6 +47,49 @@ with a Microsoft 365 mailbox.
 The verdict is **High risk**, **Suspicious** or **No problems found**. It
 never says an email is safe: no tool can prove that.
 
+## The Windows helper (optional)
+
+A small program for Windows 11 that the panel can hand attachments to. It adds
+what a web page cannot do:
+
+- **Microsoft Defender scan** of each attachment.
+- **VirusTotal lookups** with your own free key. Only a file's fingerprint
+  (SHA-256) or a site name is sent: never a file, never a full link.
+- **Open safely**: opens an attachment in Windows Sandbox (Windows 11 Pro), a
+  throwaway copy of Windows with no internet, no clipboard and no access to
+  your files. Closing the sandbox destroys everything in it.
+
+Setup:
+
+1. Download `MailCheckHelper.exe` from
+   [Releases](https://github.com/joelb564/outlook-mail-check/releases/latest),
+   keep it somewhere permanent and run it. It is not signed, so Windows shows
+   "Windows protected your PC": choose More info, then Run anyway.
+2. A shield icon appears next to the clock. Right-click it to turn on Windows
+   Sandbox (needs administrator permission and one restart) or to set a
+   VirusTotal key.
+3. In Outlook, check an email and choose **Scan with the Windows helper**. A
+   window opens. The first time, allow the window and allow it to reach apps on
+   this device.
+
+How it is kept safe:
+
+- It listens on this PC only (`127.0.0.1`) and answers only the add-in's own
+  website. No other site can use it.
+- Attachments it receives are stored as `<fingerprint>.quarantine`, a name
+  nothing will open, and deleted within the hour and whenever it starts.
+- A file gets its real name back only inside the sandbox. Programs, scripts
+  and Office documents are never started, even there: the sandbox shows the
+  file in its folder. PDFs, pictures, text and web pages open in the sandbox's
+  browser.
+- The VirusTotal key is encrypted for your Windows account and can only be set
+  from the helper's own menu.
+
+Limits: Office documents cannot be viewed in the sandbox yet (it has no Office).
+Attachments inside attached emails or archives are not passed to the helper.
+The sandbox is strong isolation, not a guarantee, and malware can behave
+differently when it detects one.
+
 ## Privacy
 
 Everything runs on your own device, inside Outlook.
@@ -75,6 +118,11 @@ If "Add from File" is missing, your Microsoft 365 administrator has turned
 off custom add-ins and needs to allow it.
 
 ## Develop
+
+The helper is in `helper/` (C#, .NET 10): `dotnet test helper/tests/MailCheckHelper.Tests`
+and `dotnet publish helper/src/MailCheckHelper -c Release -o out`. Pushing a
+`helper-v*` tag builds it on Windows and publishes a release.
+
 
     npm install
     npm test

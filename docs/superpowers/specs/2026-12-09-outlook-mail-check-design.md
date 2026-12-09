@@ -248,3 +248,31 @@ the web from any machine; steps 2 to 5 are tested on the Windows 11 Pro PC.
 - Exact severity assigned to each finding.
 - Helper port number and how a port clash is handled.
 - Attachment size limit for in-panel analysis.
+
+## Changes made when the helper was built (2026-12-09)
+
+Decisions taken by the builder, replacing what is written above:
+
+- **The panel reaches the helper through a pop-up window, not directly.**
+  Browsers now block a framed page (which the panel is) from calling a program
+  on the same PC. A top-level window may, after a one-time permission prompt.
+  The panel opens `helper.html` with Outlook's dialog API and passes the
+  attachments to it in pieces. Not yet confirmed in Outlook.
+- **Plain HTTP on 127.0.0.1, no certificate.** The traffic never leaves the
+  PC, and this avoids installing a trusted certificate, which is itself a
+  risk. Costs: depends on the browser's exemption for loopback addresses.
+- **.NET 10, not .NET 8** (8 went out of support in November 2026).
+- **No installer.** One self-contained executable that offers to start with
+  Windows and can turn on Windows Sandbox from its tray menu.
+- **A `.wsb` file only**, not the `wsb` command, since it works on every
+  Windows 11 version.
+- **The file keeps its `.quarantine` name on the PC even for "Open safely"**
+  and is renamed only inside the sandbox, which is stricter than the per-launch
+  folder described above.
+- **LibreOffice is not bundled.** Office documents are shown in their folder
+  inside the sandbox and not opened. To be revisited once the sandbox basics
+  are confirmed on a real PC.
+- **YARA rules are not included.**
+- **VirusTotal thresholds:** three or more scanners is High risk, one or two
+  is Suspicious.
+

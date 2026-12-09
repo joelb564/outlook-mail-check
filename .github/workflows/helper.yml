@@ -1,0 +1,71 @@
+name: Build Windows helper
+
+on:
+  push:
+    branches: [main]
+    paths: ['helper/**', '.github/workflows/helper.yml']
+    tags: ['helper-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Test
+        run: dotnet test helper/tests/MailCheckHelper.Tests -c Release
+      - name: Build
+        run: dotnet publish helper/src/MailCheckHelper -c Release -o out
+      - name: Try the built program on Windows
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:LOCALAPPDATA 'MailCheckHelper'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          New-Item -ItemType File -Force (Join-Path $data 'first-run-done') | Out-Null
+          $helper = Start-Process -FilePath out/MailCheckHelper.exe -PassThru
+          $base = 'http://127.0.0.1:47613'
+          $origin = @{ Origin = 'https://joelb564.github.io' }
+          $health = $null
+          foreach ($try in 1..30) {
+            try { $health = Invoke-RestMethod "$base/health" -Headers $origin; break } catch { Start-Sleep -Milliseconds 500 }
+          }
+          if (-not $health) { throw 'The helper did not answer.' }
+          "Health: $($health | ConvertTo-Json -Compress)"
+          if ($health.name -ne 'mail-check-helper') { throw 'Unexpected health answer.' }
+
+          $refused = $false
+          try { Invoke-RestMethod "$base/health" -Headers @{ Origin = 'https://evil.example' } } catch { $refused = $_.Exception.Response.StatusCode.value__ -eq 403 }
+          if (-not $refused) { throw 'Another website was not refused.' }
+
+          $harmless = [Text.Encoding]::ASCII.GetBytes('Mail Check harmless test file')
+          $scan = Invoke-RestMethod "$base/scan" -Method Post -Headers $origin -Body $harmless -ContentType 'application/octet-stream'
+          "Scan of a harmless file: $($scan | ConvertTo-Json -Compress)"
+          $stored = Join-Path $data "quarantine/$($scan.sha256).quarantine"
+          if (-not (Test-Path $stored)) { throw 'The scanned file was not kept under its inert name.' }
+          if ($health.defender -and $scan.defender.status -eq 'threat') { throw 'A harmless file was reported as a threat.' }
+
+          # The standard antivirus test string, assembled here so this file is not itself flagged.
+          $eicar = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'
+          $test = Invoke-RestMethod "$base/scan" -Method Post -Headers $origin -Body ([Text.Encoding]::ASCII.GetBytes($eicar)) -ContentType 'application/octet-stream'
+          "Scan of the antivirus test file (informational; depends on this machine's Defender): $($test | ConvertTo-Json -Compress)"
+
+          $open = 0
+          try { Invoke-RestMethod "$base/open-safely?sha256=$($scan.sha256)&name=test.txt" -Method Post -Headers $origin | Out-Null; $open = 200 } catch { $open = $_.Exception.Response.StatusCode.value__ }
+          "Open safely answered $open (501 is expected here: build machines have no Windows Sandbox)"
+          Stop-Process -Id $helper.Id -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MailCheckHelper
+          path: out/MailCheckHelper.exe
+      - name: Publish a release
+        if: startsWith(github.ref, 'refs/tags/helper-v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME out/MailCheckHelper.exe --title "Mail Check helper $($env:GITHUB_REF_NAME -replace 'helper-v','')" --notes "Optional Windows helper for the Mail Check Outlook add-in: Microsoft Defender scan, VirusTotal lookups, and opening attachments in Windows Sandbox. See the README for setup."
