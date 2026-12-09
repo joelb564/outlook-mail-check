@@ -94,3 +94,25 @@ describe('checkLinks', () => {
     expect(() => run('https://exa mple.org:99999/')).not.toThrow();
   });
 });
+
+describe('checkLinks link list', () => {
+  it('lists each link with its visible text and real destination', () => {
+    const html = body('https://evil.example.net/login?id=1', 'Sign in to your bank') + body('https://example.org/a', 'Read more');
+    expect(checkLinks(makeEmail({ bodyHtml: html })).links).toEqual([
+      { text: 'Sign in to your bank', url: 'https://evil.example.net/login?id=1', host: 'evil.example.net' },
+      { text: 'Read more', url: 'https://example.org/a', host: 'example.org' },
+    ]);
+  });
+  it('shows the real destination behind a Safe Links wrapper', () => {
+    const r = run('https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.org%2Fa&data=x', 'Open');
+    expect(r.links).toEqual([{ text: 'Open', url: 'https://example.org/a', host: 'example.org' }]);
+  });
+  it('lists a repeated link once', () => {
+    const html = body('https://example.org/a', 'One') + body('https://example.org/a', 'One');
+    expect(checkLinks(makeEmail({ bodyHtml: html })).links).toHaveLength(1);
+  });
+  it('keeps links with no visible text, such as images', () => {
+    const r = checkLinks(makeEmail({ bodyHtml: '<a href="https://example.org/a"><img src="x.png"></a>' }));
+    expect(r.links).toEqual([{ text: '', url: 'https://example.org/a', host: 'example.org' }]);
+  });
+});

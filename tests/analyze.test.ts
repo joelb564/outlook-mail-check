@@ -43,6 +43,7 @@ describe('analyze', () => {
   it('collects link domains', async () => {
     const r = await analyze(makeEmail({ bodyHtml: '<a href="https://www.example.org/x">x</a>' }));
     expect(r.domains).toEqual(['example.org']);
+    expect(r.links).toEqual([{ text: 'x', url: 'https://www.example.org/x', host: 'www.example.org' }]);
   });
   it('does not analyse an attachment over the size limit', async () => {
     const big = file('big.bin', new Uint8Array(8), { size: MAX_ATTACHMENT_BYTES + 1 });

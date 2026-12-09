@@ -1,4 +1,4 @@
-import type { EmailInput, Finding } from '../types';
+import type { EmailInput, Finding, LinkTarget } from '../types';
 import { domainShownInText, hasPunycode, registrableDomain, unwrapSafeLink } from '../domains';
 import { lookalikeOf } from './sender';
 
@@ -68,11 +68,23 @@ export function checkUrl(href: string, text: string): { findings: Finding[]; dom
   return { findings, domain };
 }
 
-export function checkLinks(email: EmailInput): { findings: Finding[]; domains: string[] } {
+export const UNREADABLE_HOST = '(unreadable address)';
+
+export function checkLinks(email: EmailInput): { findings: Finding[]; domains: string[]; links: LinkTarget[] } {
   const findings: Finding[] = [];
   const seen = new Set<string>();
   const domains = new Set<string>();
+  const links = new Map<string, LinkTarget>();
   for (const link of extractLinks(email.bodyHtml)) {
+    let host = UNREADABLE_HOST;
+    try {
+      host = new URL(link.href).hostname.toLowerCase();
+    } catch {
+      // Listed anyway so the reader can see it.
+    }
+    const listKey = `${link.href}|${link.text}`;
+    if (!links.has(listKey)) links.set(listKey, { text: link.text, url: link.href, host });
+
     const result = checkUrl(link.href, link.text);
     if (result.domain) domains.add(result.domain);
     for (const finding of result.findings) {
@@ -82,5 +94,5 @@ export function checkLinks(email: EmailInput): { findings: Finding[]; domains: s
       findings.push(finding);
     }
   }
-  return { findings, domains: [...domains] };
+  return { findings, domains: [...domains], links: [...links.values()] };
 }

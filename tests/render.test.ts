@@ -6,7 +6,7 @@ import type { Report } from '../src/types';
 
 const HASH = 'a'.repeat(64);
 const report = (overrides: Partial<Report> = {}): Report => ({
-  verdict: 'no-problems', findings: [], notChecked: [], hashes: [], domains: [], ...overrides,
+  verdict: 'no-problems', findings: [], notChecked: [], hashes: [], domains: [], links: [], ...overrides,
 });
 
 let root: HTMLElement;
@@ -61,7 +61,7 @@ describe('renderReport', () => {
       findings: [{ id: 'c', severity: 'suspicious', area: 'attachment', subject: evil, reason: `About ${evil}` }],
       hashes: [{ name: evil, sha256: HASH }],
       notChecked: [{ subject: evil, reason: evil }],
-      domains: ['example.org'],
+      links: [{ text: evil, url: `https://example.org/${evil}`, host: 'example.org' }],
     }));
     expect(root.querySelector('img')).toBeNull();
     expect(root.querySelector('script')).toBeNull();
@@ -76,9 +76,43 @@ describe('renderReport', () => {
     expect(link?.target).toBe('_blank');
     expect(root.textContent).toContain('a.pdf');
   });
-  it('links each link domain to its VirusTotal page', () => {
-    renderReport(root, report({ domains: ['example.org'] }));
-    expect(root.querySelector('a[href="https://www.virustotal.com/gui/domain/example.org"]')).not.toBeNull();
+  it('lists where each link really goes, grouped by site', () => {
+    renderReport(root, report({
+      links: [
+        { text: 'Sign in to your bank', url: 'https://evil.example.net/login?id=1', host: 'evil.example.net' },
+        { text: '', url: 'https://evil.example.net/img', host: 'evil.example.net' },
+        { text: 'Read more', url: 'https://example.org/a', host: 'example.org' },
+      ],
+    }));
+    const headings = Array.from(root.querySelectorAll('h2'), (h) => h.textContent);
+    expect(headings).toContain('Where the links go');
+    const sites = Array.from(root.querySelectorAll('.link-site h3'), (h) => h.textContent);
+    expect(sites).toEqual(['evil.example.net', 'example.org']);
+    expect(root.textContent).toContain('Sign in to your bank');
+    expect(root.textContent).toContain('https://evil.example.net/login?id=1');
+    expect(root.textContent).toContain('(image or button)');
+  });
+  it('never makes an email link clickable', () => {
+    renderReport(root, report({ links: [{ text: 'x', url: 'https://evil.example.net/login', host: 'evil.example.net' }] }));
+    for (const a of Array.from(root.querySelectorAll('a'))) {
+      expect(a.href.startsWith('https://www.virustotal.com/gui/')).toBe(true);
+    }
+  });
+  it('offers a VirusTotal lookup for each site', () => {
+    renderReport(root, report({ links: [{ text: 'x', url: 'https://www.example.org/a', host: 'www.example.org' }] }));
+    expect(root.querySelector('a[href="https://www.virustotal.com/gui/domain/www.example.org"]')).not.toBeNull();
+  });
+  it('shortens a very long address and caps a very long list', () => {
+    const long = `https://example.org/${'a'.repeat(500)}`;
+    const many = Array.from({ length: 120 }, (_, i) => ({ text: `t${i}`, url: `https://example.org/${i}`, host: 'example.org' }));
+    renderReport(root, report({ links: [{ text: 'x', url: long, host: 'example.org' }, ...many] }));
+    expect(root.textContent).not.toContain('a'.repeat(300));
+    expect(root.querySelectorAll('.link-target')).toHaveLength(100);
+    expect(root.textContent).toContain('and 21 more links');
+  });
+  it('omits the section when there are no links', () => {
+    renderReport(root, report());
+    expect(root.textContent).not.toContain('Where the links go');
   });
   it('shows a Not checked section only when something was skipped', () => {
     renderReport(root, report());

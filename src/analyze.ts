@@ -89,5 +89,5 @@ export async function analyze(email: EmailInput): Promise<Report> {
   }
 
   findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
-  return { verdict: verdict(findings), findings, notChecked, hashes, domains: [...domains] };
+  return { verdict: verdict(findings), findings, notChecked, hashes, domains: [...domains], links: links.links };
 }

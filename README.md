@@ -14,6 +14,8 @@ with a Microsoft 365 mailbox.
 - **Links:** text that shows one site but goes to another, numeric
   addresses, shorteners, lookalike destinations. Microsoft Safe Links
   wrappers are seen through.
+- **Where the links go:** every link's real destination is listed as plain
+  text, grouped by site, so you never need to hover over a link in the email.
 - **Attachments:** real file type versus the name, dangerous types, Office
   macros and remote templates, PDF scripts, and what is inside zip archives.
 

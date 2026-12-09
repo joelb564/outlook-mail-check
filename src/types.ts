@@ -34,6 +34,15 @@ export interface EmailInput {
   attachments: AttachmentInput[];
 }
 
+/** One link in the email: what the reader sees, and where it really goes. */
+export interface LinkTarget {
+  /** Visible link text; empty for an image or button. */
+  text: string;
+  /** Real destination, with any Safe Links wrapper removed. */
+  url: string;
+  host: string;
+}
+
 export type Verdict = 'high-risk' | 'suspicious' | 'no-problems';
 
 export interface NotChecked {
@@ -48,4 +57,6 @@ export interface Report {
   hashes: { name: string; sha256: string }[];
   /** Distinct registrable domains of the links in the email. */
   domains: string[];
+  /** Every distinct link, in the order it appears. */
+  links: LinkTarget[];
 }

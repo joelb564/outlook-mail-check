@@ -98,6 +98,10 @@ GitHub Pages                Outlook (Windows / Mac / web)
 - Each time it opens it tries to reach the helper on localhost. If one
   answers, it adds the Defender result and the "Open safely" button. If not,
   it runs in checks-only mode and says nothing about the sandbox.
+- Lists every link's real destination as plain, non-clickable text, grouped
+  by site, so the user can judge links without hovering over them in the
+  email (added at the user's request; they value this over brand-name
+  matching).
 - Cloud attachments (OneDrive/SharePoint links) arrive as URLs, not files.
   They are checked as links.
 
