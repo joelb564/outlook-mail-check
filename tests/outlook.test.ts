@@ -77,7 +77,10 @@ describe('readEmail', () => {
       attachments: [{ id: '1', name: 'FW', size: 9 }, { id: '2', name: 'invite.ics', size: 9 }],
       content: { '1': ok({ format: 'eml', content: 'x' }), '2': ok({ format: 'iCalendar', content: 'x' }) },
     });
-    expect((await readEmail(item)).attachments.map((a) => a.kind)).toEqual(['item', 'item']);
+    const atts = (await readEmail(item)).attachments;
+    expect(atts.map((a) => a.kind)).toEqual(['item', 'item']);
+    expect(atts.map((a) => a.itemFormat)).toEqual(['eml', 'ics']);
+    expect(atts.map((a) => a.text)).toEqual(['x', 'x']);
   });
   it('records a failed retrieval and still returns the other attachments', async () => {
     const { item } = install({

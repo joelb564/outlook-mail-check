@@ -36,7 +36,7 @@ async function readAttachment(item: Office.MessageRead, details: Office.Attachme
     return { ...base, kind: 'cloud', url: content.content };
   }
   if (content.format === formats.Eml || content.format === formats.ICalendar) {
-    return { ...base, kind: 'item' };
+    return { ...base, kind: 'item', itemFormat: content.format === formats.Eml ? 'eml' : 'ics', text: content.content };
   }
   try {
     return { ...base, kind: 'file', bytes: decodeBase64(content.content) };

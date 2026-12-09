@@ -21,14 +21,19 @@ with a Microsoft 365 mailbox.
   remote templates, PDF scripts and links (including ones hidden in
   compressed parts), web-page files with code, and what is inside zip
   archives. Files it cannot look inside are listed as not checked.
+- **QR codes:** read from pictures in the email and inside Word documents,
+  without scanning them, and checked like any other link.
+- **Attached emails and invitations:** their links and attachments are
+  checked too.
 - **Wording:** instructions to run a command yourself.
 
 ## What it cannot do
 
 - Recognise known malware by signature, or see what a file does when run.
-- Read QR codes or text inside images.
+- Read text inside images, or QR codes inside PDFs or in pictures the email
+  loads from the internet.
 - Look inside RAR, 7-Zip or password-protected archives (it flags them).
-- Check emails attached to the email.
+- Look inside saved Outlook messages (.msg).
 - Tell whether a real, working website is a fake sign-in page.
 - Catch an email with no link or attachment that asks you to phone a number
   or reply with information.
@@ -42,6 +47,7 @@ Everything runs on your own device, inside Outlook.
 
 - The email and its attachments are never sent anywhere.
 - Attachments are inspected as raw data. Nothing is opened, displayed or run.
+  Pictures are decoded off-screen to look for QR codes and are never shown.
 - Links are read as text. None is ever visited.
 - The published site only serves the panel's code. The one outside script is
   Microsoft's own Office.js, which Outlook requires.

@@ -22,6 +22,9 @@ export interface AttachmentInput {
   url?: string;
   /** Why bytes are missing. */
   error?: string;
+  /** For kind 'item': the attached email (.eml text) or invitation (.ics text), when Outlook provides it. */
+  text?: string;
+  itemFormat?: 'eml' | 'ics';
 }
 
 export interface EmailInput {

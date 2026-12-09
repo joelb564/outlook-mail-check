@@ -1,5 +1,6 @@
 import { analyze } from './analyze';
 import { readEmail } from './outlook';
+import { decodeImage } from './pixels';
 import { renderError, renderLoading, renderReport } from './render';
 
 let run = 0;
@@ -13,7 +14,7 @@ async function check(root: HTMLElement): Promise<void> {
   }
   renderLoading(root);
   try {
-    const report = await analyze(await readEmail(item));
+    const report = await analyze(await readEmail(item), { decodeImage });
     // A pinned panel can move to another email mid-check; drop stale results.
     if (mine === run) renderReport(root, report);
   } catch (error) {

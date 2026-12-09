@@ -3,7 +3,9 @@
 // Usage: node scripts/make-test-kit.mjs [output-folder]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { strToU8, zipSync } from 'fflate';
+import qrcode from 'qrcode-generator';
 
 const out = process.argv[2] ?? 'test-kit';
 mkdirSync(out, { recursive: true });
@@ -51,6 +53,59 @@ write('6-archive-test.zip', zipSync({
 write('7-clean-control.pdf', strToU8(
   '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n' +
   '2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n'));
+
+// 8. A QR code that leads to a reserved test address. Should be read and flagged.
+function qrPng(text, scale = 8, margin = 4) {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const size = (n + margin * 2) * scale;
+  const rows = Buffer.alloc((size + 1) * size, 255);
+  for (let y = 0; y < size; y++) {
+    rows[y * (size + 1)] = 0;
+    for (let x = 0; x < size; x++) {
+      const r = Math.floor(y / scale) - margin;
+      const c = Math.floor(x / scale) - margin;
+      if (r >= 0 && c >= 0 && r < n && c < n && qr.isDark(r, c)) rows[y * (size + 1) + 1 + x] = 0;
+    }
+  }
+  const crcTable = Array.from({ length: 256 }, (_, i) => {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(8 + data.length + 4);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc(body), 8 + data.length);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header[8] = 8; // bit depth
+  header[9] = 0; // greyscale
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+write('8-qr-test.png', qrPng('http://192.0.2.7/qr-test'));
+
+// 9. An email attached to the email, carrying a bad link and the macro test file.
+const b64 = (bytes) => Buffer.from(bytes).toString('base64').replace(/(.{76})/g, '$1\r\n');
+write('9-attached-email-test.eml', strToU8(
+  'From: Test Sender <test@mail-check-test.invalid>\r\nTo: you@example.com\r\nSubject: Mail Check nested test\r\nMIME-Version: 1.0\r\n' +
+  'Content-Type: multipart/mixed; boundary="MAILCHECK"\r\n\r\n' +
+  '--MAILCHECK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Nested test. <a href="http://192.0.2.7/nested">Pay now</a></p>\r\n' +
+  '--MAILCHECK\r\nContent-Type: application/octet-stream; name="nested-macro-test.docm"\r\nContent-Disposition: attachment; filename="nested-macro-test.docm"\r\nContent-Transfer-Encoding: base64\r\n\r\n' +
+  b64(zipSync({ '[Content_Types].xml': types, 'word/document.xml': doc, 'word/vbaProject.bin': strToU8('MAIL CHECK TEST FILE. Marker only: Document_Open. This is not a macro.') })) +
+  '\r\n--MAILCHECK--\r\n'));
 
 // The test email body: every address is reserved for testing and leads nowhere.
 write('test-email-body.html', strToU8(`<p>Mail Check test email. Every link below is a harmless test address.</p>
