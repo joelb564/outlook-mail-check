@@ -23,6 +23,7 @@ export interface AnalyzeOptions {
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const MAX_LISTED_PDF_LINKS = 20;
+const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const MAX_EMAIL_DEPTH = 3;
 const MAX_IMAGES_SCANNED = 20;
 const MAX_IMAGES_PER_DOCUMENT = 20;
@@ -208,6 +209,12 @@ async function checkFile(att: AttachmentInput, bytes: Uint8Array, depth: number,
     }
   } else if (sniffed === 'html' || HTML_EXT.has(ext)) {
     findings.push(...checkHtmlFile(att));
+    // The page's own links, read the same way as the email body: parsed as data, never displayed.
+    const page = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, MAX_HTML_BYTES));
+    const inside = checkLinks({ bodyHtml: page, attachments: [], from: { name: '', address: '' }, replyTo: [], subject: '', headers: null });
+    findings.push(...inside.findings.map((f) => ({ ...f, area: 'attachment' as const })));
+    inside.domains.forEach((d) => local.domains.add(d));
+    local.links.push(...inside.links.slice(0, MAX_LISTED_PDF_LINKS).map((l) => ({ ...l, text: `${l.text || '(image or button)'} (inside ${att.name})` })));
   } else if (isUninspectedArchive(att.name, sniffed)) {
     findings.push({
       id: 'archive-uninspected',
