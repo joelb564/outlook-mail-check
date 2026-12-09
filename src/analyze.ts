@@ -9,23 +9,34 @@ import { checkHtmlFile } from './checks/html';
 import { checkLinks, checkUrl } from './checks/links';
 import { checkOffice, listZip, readZipEntry } from './checks/office';
 import { checkPdf, pdfLinks } from './checks/pdf';
-import { readQr, type Pixels } from './checks/qr';
+import { extractPdfImages } from './checks/pdf-images';
+import { readAllQr, stitch, type Pixels } from './checks/qr';
+import { bodyQrTexts } from './checks/qr-body';
 import { checkRtf } from './checks/rtf';
 import { checkSender } from './checks/sender';
 import { verdict } from './verdict';
 
 export type { Pixels };
-/** Turns image bytes into pixels. Supplied by the browser; absent where no decoder exists. */
-export type ImageDecoder = (bytes: Uint8Array) => Promise<Pixels | null>;
+/**
+ * Turns image bytes into pixels: one picture, or every frame of an animated
+ * one. Supplied by the browser; absent where no decoder exists.
+ */
+export type DecodeImage = (bytes: Uint8Array) => Promise<Pixels | Pixels[] | null>;
 export interface AnalyzeOptions {
-  decodeImage?: ImageDecoder;
+  decodeImage?: DecodeImage;
+  /** Longest the QR scanning may take for one email, in milliseconds. */
+  qrBudgetMs?: number;
 }
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const MAX_LISTED_PDF_LINKS = 20;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const MAX_EMAIL_DEPTH = 3;
-const MAX_IMAGES_SCANNED = 20;
+const MAX_IMAGES_SCANNED = 40;
+const DEFAULT_QR_BUDGET_MS = 10_000;
+/** Pictures kept for trying to join split QR codes back together. */
+const MAX_GALLERY = 12;
+const MAX_GALLERY_PIXELS = 1_000_000;
 const MAX_IMAGES_PER_DOCUMENT = 20;
 
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, suspicious: 1, info: 2 };
@@ -49,6 +60,8 @@ interface Context {
   /** Pictures scanned for QR codes so far, across the whole email. */
   imagesScanned: number;
   imageLimitNoted: boolean;
+  /** Clock time after which no more pictures are scanned. */
+  qrDeadline: number;
 }
 
 const emptyCollected = (): Collected => ({ findings: [], notChecked: [], hashes: [], links: [], domains: new Set() });
@@ -65,45 +78,162 @@ function isOfficeZip(att: AttachmentInput, bytes: Uint8Array): boolean {
   return listZip(bytes)?.entries.some((e) => e.name === '[Content_Types].xml') ?? false;
 }
 
-/** Look for QR codes in pictures and treat what they hold as links. */
-async function checkQrImages(name: string, images: Uint8Array[], context: Context, out: Collected): Promise<void> {
+/** Pictures the body loads from the internet, leaving out ones too small to hold a QR code (tracking pixels, spacers). */
+function remotePictureCount(bodyHtml: string): number {
+  if (!/<img/i.test(bodyHtml)) return 0;
+  const doc = new DOMParser().parseFromString(bodyHtml, 'text/html');
+  return Array.from(doc.querySelectorAll('img')).filter((img) => {
+    if (!/^https?:/i.test(img.getAttribute('src') ?? '')) return false;
+    const side = (name: string) => Number.parseInt(img.getAttribute(name) ?? '', 10);
+    return !(side('width') < 21 || side('height') < 21);
+  }).length;
+}
+
+/** A picture attached to the email in which no QR code was found; it may be one piece of a split code. */
+interface GalleryPicture {
+  name: string;
+  pixels: Pixels;
+}
+
+interface QrReport {
+  id: 'qr-link' | 'qr-split' | 'qr-hidden';
+  /** Attachment name, or undefined for the email body. */
+  subject?: string;
+  listText: string;
+  describe: (host: string) => string;
+}
+
+/** Report what a QR code holds: a finding for the code itself, the usual link checks on where it leads, and a list entry. */
+function reportQr(text: string, report: QrReport, out: Collected): void {
+  const area = report.subject ? ('attachment' as const) : ('links' as const);
+  const bare = domainShownInText(text);
+  const href = /^https?:\/\//i.test(text) ? text : bare ? `https://${text.trim()}` : null;
+  if (!href) {
+    if (report.id === 'qr-link') {
+      out.findings.push({ id: 'qr-text', severity: 'info', area, subject: report.subject, reason: 'Contains a QR code that holds text rather than a web link.' });
+      return;
+    }
+    out.findings.push({ id: report.id, severity: 'high', area, subject: report.subject, reason: report.describe('text rather than a web link') });
+    return;
+  }
+  const result = checkUrl(href, '');
+  out.findings.push({
+    id: report.id,
+    severity: report.id === 'qr-link' ? 'suspicious' : 'high',
+    area,
+    subject: report.subject,
+    reason: report.describe(result.host),
+  });
+  out.findings.push(...result.findings.map((f) => (report.subject ? { ...f, area, subject: report.subject } : f)));
+  if (result.domain) out.domains.add(result.domain);
+  out.links.push(linkTarget(report.listText, result));
+}
+
+const ordinaryQr = (name: string): QrReport => ({
+  id: 'qr-link',
+  subject: name,
+  listText: `(QR code in ${name})`,
+  describe: (host) => `Contains a QR code that leads to ${host}. Scanning it with a phone skips the protections on your computer.`,
+});
+
+/** Count one picture against the email's scanning budget. Returns false once the budget is spent. */
+function takeImageSlot(name: string, context: Context, out: Collected): boolean {
+  const outOfTime = Date.now() >= context.qrDeadline;
+  if (outOfTime || context.imagesScanned >= MAX_IMAGES_SCANNED) {
+    if (!context.imageLimitNoted) {
+      context.imageLimitNoted = true;
+      out.notChecked.push({
+        subject: name,
+        reason: outOfTime
+          ? 'Scanning pictures for QR codes took too long, so not all of them were scanned.'
+          : `Only the first ${MAX_IMAGES_SCANNED} pictures were scanned for QR codes.`,
+      });
+    }
+    return false;
+  }
+  context.imagesScanned++;
+  return true;
+}
+
+/** Look for QR codes in already-decoded pictures. Returns true if any was found. */
+function scanPixels(name: string, pictures: Pixels[], out: Collected): boolean {
+  const texts = new Set<string>();
+  for (const picture of pictures) {
+    try {
+      readAllQr(picture).forEach((text) => texts.add(text));
+    } catch {
+      // A picture that cannot be scanned simply has no readable QR code.
+    }
+  }
+  texts.forEach((text) => reportQr(text, ordinaryQr(name), out));
+  return texts.size > 0;
+}
+
+/** Decode pictures and look for QR codes in them. Pictures with none are offered to `gallery` for the split-code check. */
+async function checkQrImages(
+  name: string,
+  images: Uint8Array[],
+  context: Context,
+  out: Collected,
+  gallery?: GalleryPicture[],
+): Promise<void> {
   const decode = context.options.decodeImage;
   if (!decode) return;
   for (const image of images) {
-    if (context.imagesScanned >= MAX_IMAGES_SCANNED) {
-      if (!context.imageLimitNoted) {
-        context.imageLimitNoted = true;
-        out.notChecked.push({ subject: name, reason: `Only the first ${MAX_IMAGES_SCANNED} pictures were scanned for QR codes.` });
-      }
-      return;
-    }
-    context.imagesScanned++;
-    let text: string | null = null;
+    if (!takeImageSlot(name, context, out)) return;
+    let frames: Pixels[] = [];
     try {
-      const pixels = await decode(image);
-      text = pixels ? readQr(pixels) : null;
+      const decoded = await decode(image);
+      frames = decoded ? (Array.isArray(decoded) ? decoded : [decoded]) : [];
     } catch {
       // A picture that will not decode simply has no readable QR code.
     }
-    if (!text) continue;
-
-    const bare = domainShownInText(text);
-    const href = /^https?:\/\//i.test(text) ? text : bare ? `https://${text.trim()}` : null;
-    if (!href) {
-      out.findings.push({ id: 'qr-text', severity: 'info', area: 'attachment', subject: name, reason: 'Contains a QR code that holds text rather than a web link.' });
-      continue;
+    const found = scanPixels(name, frames, out);
+    const first = frames[0];
+    if (!found && gallery && first && gallery.length < MAX_GALLERY && first.width * first.height <= MAX_GALLERY_PIXELS) {
+      gallery.push({ name, pixels: first });
     }
-    const result = checkUrl(href, '');
-    out.findings.push({
-      id: 'qr-link',
-      severity: 'suspicious',
-      area: 'attachment',
-      subject: name,
-      reason: `Contains a QR code that leads to ${result.host}. Scanning it with a phone skips the protections on your computer.`,
-    });
-    out.findings.push(...result.findings.map((f) => ({ ...f, area: 'attachment' as const, subject: name })));
-    if (result.domain) out.domains.add(result.domain);
-    out.links.push(linkTarget(`(QR code in ${name})`, result));
+  }
+}
+
+/**
+ * Try joining neighbouring pictures. A QR code cut in two and shown as two
+ * pictures side by side looks whole to a person but not to a scanner.
+ */
+function checkSplitQr(gallery: GalleryPicture[], out: Collected): void {
+  const tryJoin = (names: string[], joined: Pixels): boolean => {
+    let texts: string[] = [];
+    try {
+      texts = readAllQr(joined);
+    } catch {
+      return false;
+    }
+    for (const text of texts) {
+      reportQr(
+        text,
+        {
+          id: 'qr-split',
+          subject: names.join(' + '),
+          listText: `(QR code split across ${names.join(' + ')})`,
+          describe: (host) => `A QR code has been cut into pieces across these pictures, which is done to hide it from scanners. It leads to ${host}.`,
+        },
+        out,
+      );
+    }
+    return texts.length > 0;
+  };
+  const close = (a: number, b: number) => Math.abs(a - b) <= 2;
+
+  for (let i = 0; i + 1 < gallery.length; i++) {
+    const [a, b] = [gallery[i], gallery[i + 1]];
+    const names = [a.name, b.name];
+    if (close(a.pixels.height, b.pixels.height) && (tryJoin(names, stitch(a.pixels, b.pixels, 'across')) || tryJoin(names, stitch(b.pixels, a.pixels, 'across')))) continue;
+    if (close(a.pixels.width, b.pixels.width) && (tryJoin(names, stitch(a.pixels, b.pixels, 'down')) || tryJoin(names, stitch(b.pixels, a.pixels, 'down')))) continue;
+    // Four quarters in reading order.
+    const [c, d] = [gallery[i + 2], gallery[i + 3]];
+    if (c && d && [b, c, d].every((p) => close(p.pixels.width, a.pixels.width) && close(p.pixels.height, a.pixels.height))) {
+      tryJoin([a.name, b.name, c.name, d.name], stitch(stitch(a.pixels, b.pixels, 'across'), stitch(c.pixels, d.pixels, 'across'), 'down'));
+    }
   }
 }
 
@@ -171,7 +301,14 @@ async function checkAttachedEmail(
   inner.domains.forEach((d) => out.domains.add(d));
 }
 
-async function checkFile(att: AttachmentInput, bytes: Uint8Array, depth: number, context: Context, out: Collected): Promise<void> {
+async function checkFile(
+  att: AttachmentInput,
+  bytes: Uint8Array,
+  depth: number,
+  context: Context,
+  out: Collected,
+  gallery: GalleryPicture[],
+): Promise<void> {
   const findings = checkFileType(att);
   const local = emptyCollected();
   const sniffed = sniffType(bytes);
@@ -196,6 +333,9 @@ async function checkFile(att: AttachmentInput, bytes: Uint8Array, depth: number,
     if (inside.length > MAX_LISTED_PDF_LINKS) {
       local.links.push({ text: `(and ${inside.length - MAX_LISTED_PDF_LINKS} more links inside ${att.name})`, url: '', host: att.name });
     }
+    const pictures = extractPdfImages(bytes);
+    scanPixels(att.name, pictures.rasters.filter(() => takeImageSlot(att.name, context, local)), local);
+    await checkQrImages(att.name, pictures.jpegs, context, local);
   } else if (sniffed === 'rtf') {
     findings.push(...checkRtf(att));
   } else if (sniffed === 'zip') {
@@ -224,7 +364,7 @@ async function checkFile(att: AttachmentInput, bytes: Uint8Array, depth: number,
       reason: 'This kind of archive cannot be looked inside, so whatever it contains was not checked.',
     });
   } else if (sniffed === 'png' || sniffed === 'jpeg' || sniffed === 'gif') {
-    await checkQrImages(att.name, [bytes], context, local);
+    await checkQrImages(att.name, [bytes], context, local, gallery);
   } else {
     inspected = PLAIN_EXT.has(ext) || DANGEROUS_EXT.has(ext);
   }
@@ -262,6 +402,29 @@ async function checkContents(
   out.links.push(...links.links);
   links.domains.forEach((d) => out.domains.add(d));
 
+  for (const text of bodyQrTexts(email.bodyHtml)) {
+    reportQr(
+      text,
+      {
+        id: 'qr-hidden',
+        listText: '(QR code drawn in the email)',
+        describe: (host) => `The email draws a QR code out of text or table cells instead of a picture, which is done to hide it from scanners. It leads to ${host}.`,
+      },
+      out,
+    );
+  }
+
+  if (depth === 0) {
+    const remote = remotePictureCount(email.bodyHtml);
+    if (remote > 0) {
+      out.notChecked.push({
+        subject: 'Pictures in the email',
+        reason: `${remote} ${remote === 1 ? 'picture is' : 'pictures are'} loaded from the internet and ${remote === 1 ? 'was' : 'were'} not scanned for QR codes.`,
+      });
+    }
+  }
+
+  const gallery: GalleryPicture[] = [];
   for (const att of email.attachments) {
     const skip = (reason: string) => out.notChecked.push({ subject: att.name, reason });
 
@@ -290,18 +453,19 @@ async function checkContents(
         skip(att.error ?? 'Outlook could not provide this attachment.');
         continue;
       }
-      await checkFile(att, att.bytes, depth, context, out);
+      await checkFile(att, att.bytes, depth, context, out, gallery);
     } catch (error) {
       skip(`Check failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  checkSplitQr(gallery, out);
 }
 
 /** Run every check on one email. Never throws for bad content: failures become "not checked" entries. */
 export async function analyze(email: EmailInput, options: AnalyzeOptions = {}): Promise<Report> {
   const out = emptyCollected();
   out.findings.push(...checkSender(email));
-  await checkContents(email, 0, { options, imagesScanned: 0, imageLimitNoted: false }, out);
+  await checkContents(email, 0, { options, imagesScanned: 0, imageLimitNoted: false, qrDeadline: Date.now() + (options.qrBudgetMs ?? DEFAULT_QR_BUDGET_MS) }, out);
 
   out.findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
   return {

@@ -21,8 +21,11 @@ with a Microsoft 365 mailbox.
   remote templates, PDF scripts and links (including ones hidden in
   compressed parts), web-page files with code, and what is inside zip
   archives. Files it cannot look inside are listed as not checked.
-- **QR codes:** read from pictures in the email and inside Word documents,
-  without scanning them, and checked like any other link.
+- **QR codes:** read without being scanned, and checked like any other link.
+  Found in pictures in the email, inside Word, Excel and PowerPoint files and
+  inside PDFs; several codes in one picture; a code cut into pieces across
+  neighbouring pictures; and a code drawn out of table cells or block
+  characters instead of a picture.
 - **Attached emails and invitations:** their links and attachments are
   checked too.
 - **Wording:** instructions to run a command yourself.
@@ -30,8 +33,11 @@ with a Microsoft 365 mailbox.
 ## What it cannot do
 
 - Recognise known malware by signature, or see what a file does when run.
-- Read text inside images, or QR codes inside PDFs or in pictures the email
-  loads from the internet.
+- Read text inside images.
+- Read QR codes in pictures the email loads from the internet (it never fetches
+  anything; it tells you how many pictures it could not scan), QR codes drawn
+  as shapes inside a PDF rather than stored as a picture, or codes too blurry
+  or stylised to decode. A QR code it cannot read looks the same as no QR code.
 - Look inside RAR, 7-Zip or password-protected archives (it flags them).
 - Look inside saved Outlook messages (.msg).
 - Tell whether a real, working website is a fake sign-in page.

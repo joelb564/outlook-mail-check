@@ -1,37 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import qrcode from 'qrcode-generator';
+import { qrPixels } from './helpers-qr';
 import { strToU8, zipSync } from 'fflate';
-import { analyze, type ImageDecoder, type Pixels } from '../src/analyze';
+import { analyze, type DecodeImage, type Pixels } from '../src/analyze';
 import { readQr } from '../src/checks/qr';
 import type { AttachmentInput } from '../src/types';
 import { ids, makeEmail } from './helpers';
 
-/** Draw a QR code for `text` as raw pixels, the way a decoded image would arrive. */
-function qrPixels(text: string, scale = 6, margin = 4): Pixels {
-  const qr = qrcode(0, 'M');
-  qr.addData(text);
-  qr.make();
-  const n = qr.getModuleCount();
-  const size = (n + margin * 2) * scale;
-  const data = new Uint8ClampedArray(size * size * 4).fill(255);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const r = Math.floor(y / scale) - margin;
-      const c = Math.floor(x / scale) - margin;
-      if (r >= 0 && c >= 0 && r < n && c < n && qr.isDark(r, c)) {
-        const i = (y * size + x) * 4;
-        data[i] = data[i + 1] = data[i + 2] = 0;
-      }
-    }
-  }
-  return { data, width: size, height: size };
-}
 const blank: Pixels = { data: new Uint8ClampedArray(100 * 100 * 4).fill(255), width: 100, height: 100 };
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 /** A stand-in image: PNG signature plus one byte saying which picture it "contains". */
 const image = (kind: number) => Uint8Array.from([...PNG, kind]);
-const decoder: ImageDecoder = async (bytes) => {
+const decoder: DecodeImage = async (bytes) => {
   if (bytes[8] === 1) return qrPixels('http://192.0.2.7/login');
   if (bytes[8] === 2) return qrPixels('WIFI:S:guest;T:WPA;P:hello;;');
   if (bytes[8] === 3) return qrPixels('https://www.example.org/menu');
