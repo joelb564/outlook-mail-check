@@ -7,7 +7,7 @@ const auth = (v: string) => `Received: x\r\nAuthentication-Results: mx.example.n
 
 describe('parseAuthResults', () => {
   it('reads spf, dkim and dmarc results', () => {
-    expect(parseAuthResults(auth('spf=pass; dkim=fail; dmarc=none'))).toEqual({
+    expect(parseAuthResults(auth('spf=pass; dkim=fail; dmarc=none'))).toMatchObject({
       spf: 'pass',
       dkim: 'fail',
       dmarc: 'none',
@@ -111,5 +111,64 @@ describe('checkSender', () => {
   it('flags a punycode sender domain', () => {
     const f = checkSender(makeEmail({ from: { name: 'A', address: 'a@xn--pypal-4ve.com' } }));
     expect(f.find((x) => x.id === 'punycode-domain')?.severity).toBe('suspicious');
+  });
+});
+
+describe('parseAuthResults details', () => {
+  it('reads which domains the passing checks were for, in Microsoft\'s format', () => {
+    const h =
+      'Authentication-Results: spf=pass (sender IP is 198.51.100.4)\r\n smtp.mailfrom=bounce.mailer.example.net; dkim=pass (signature was verified)\r\n header.d=mailer.example.net;dkim=pass (signature was verified)\r\n header.d=example.com;dmarc=pass action=none header.from=example.com;compauth=pass reason=100\r\nSubject: s\r\n';
+    expect(parseAuthResults(h)).toEqual({
+      spf: 'pass',
+      dkim: 'pass',
+      dmarc: 'pass',
+      spfDomain: 'bounce.mailer.example.net',
+      dkimPassDomains: ['mailer.example.net', 'example.com'],
+      compauth: 'pass',
+    });
+  });
+  it('takes the domain from an address in smtp.mailfrom', () => {
+    expect(parseAuthResults(auth('spf=pass smtp.mailfrom=bounce@mail.example.org; dkim=none; dmarc=none'))?.spfDomain).toBe('mail.example.org');
+  });
+});
+
+describe('checkSender: was it really sent by the domain shown', () => {
+  it('flags an email whose passing checks were all for a different domain', () => {
+    const f = checkSender(makeEmail({ headers: auth('spf=pass smtp.mailfrom=attacker.example.net; dkim=pass header.d=attacker.example.net; dmarc=none header.from=example.com') }));
+    const hit = f.find((x) => x.id === 'auth-unaligned');
+    expect(hit?.severity).toBe('suspicious');
+    expect(hit?.reason).toContain('example.com');
+    expect(hit?.reason).toContain('attacker.example.net');
+  });
+  it('flags an email with no passing check at all', () => {
+    const f = checkSender(makeEmail({ headers: auth('spf=none; dkim=none; dmarc=none') }));
+    expect(ids(f)).toContain('auth-unaligned');
+  });
+  it('accepts a pass for a subdomain of the sender domain', () => {
+    const f = checkSender(makeEmail({ headers: auth('spf=pass smtp.mailfrom=bounce.example.com; dkim=none; dmarc=none') }));
+    expect(ids(f)).not.toContain('auth-unaligned');
+  });
+  it('accepts when any one signature matches the sender domain', () => {
+    const f = checkSender(makeEmail({ headers: auth('spf=pass smtp.mailfrom=mailer.example.net; dkim=pass header.d=mailer.example.net; dkim=pass header.d=example.com; dmarc=none') }));
+    expect(ids(f)).not.toContain('auth-unaligned');
+  });
+  it('notes, without raising the verdict, a domain with no anti-forgery policy', () => {
+    const f = checkSender(makeEmail({ headers: auth('spf=pass smtp.mailfrom=example.com; dkim=none; dmarc=none') }));
+    expect(f.find((x) => x.id === 'auth-no-dmarc')?.severity).toBe('info');
+    expect(verdict(f)).toBe('no-problems');
+  });
+  it('trusts a DMARC pass, including Microsoft\'s best-guess pass', () => {
+    for (const dmarc of ['pass', 'bestguesspass']) {
+      const f = checkSender(makeEmail({ headers: auth(`spf=pass smtp.mailfrom=other.example.net; dkim=none; dmarc=${dmarc}`) }));
+      expect(ids(f).filter((id) => id.startsWith('auth-'))).toEqual([]);
+    }
+  });
+  it('flags a Microsoft overall-authentication failure', () => {
+    const f = checkSender(makeEmail({ headers: auth('spf=pass smtp.mailfrom=example.com; dkim=none; dmarc=none; compauth=fail reason=001') }));
+    expect(ids(f)).toContain('auth-unaligned');
+  });
+  it('does not pile a second finding on top of an outright failure', () => {
+    const f = checkSender(makeEmail({ headers: auth('spf=fail smtp.mailfrom=x.example.net; dkim=none; dmarc=fail') }));
+    expect(ids(f)).not.toContain('auth-unaligned');
   });
 });

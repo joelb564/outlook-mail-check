@@ -16,20 +16,48 @@ export function getHeader(headers: string, name: string): string | null {
   return match ? match[1].trim() : null;
 }
 
-export function parseAuthResults(
-  headers: string,
-): { spf?: string; dkim?: string; dmarc?: string } | null {
+export interface AuthResults {
+  spf?: string;
+  /** "pass" if any signature passed, otherwise the first result. */
+  dkim?: string;
+  dmarc?: string;
+  /** Domain the SPF result was for (the envelope sender, not the From address). */
+  spfDomain?: string;
+  /** Domains whose DKIM signatures verified. */
+  dkimPassDomains: string[];
+  /** Microsoft's overall verdict, when present. */
+  compauth?: string;
+}
+
+/**
+ * The results the receiving mail server recorded when the email arrived.
+ * Mail Check does not repeat these checks; only the receiving server saw
+ * the connection the email came in on.
+ */
+export function parseAuthResults(headers: string): AuthResults | null {
   const value = getHeader(headers, 'Authentication-Results');
   if (value === null) return null;
-  const pick = (method: string) =>
-    new RegExp(`\\b${method}=([a-z]+)`, 'i').exec(value)?.[1].toLowerCase();
-  const out: { spf?: string; dkim?: string; dmarc?: string } = {};
+  const pick = (method: string) => new RegExp(`\\b${method}=([a-z]+)`, 'i').exec(value)?.[1].toLowerCase();
+  const out: AuthResults = { dkimPassDomains: [] };
+
   const spf = pick('spf');
-  const dkim = pick('dkim');
-  const dmarc = pick('dmarc');
   if (spf) out.spf = spf;
-  if (dkim) out.dkim = dkim;
+  const mailFrom = /\bsmtp\.mailfrom=([^\s;]+)/i.exec(value)?.[1].toLowerCase();
+  if (mailFrom) out.spfDomain = mailFrom.slice(mailFrom.lastIndexOf('@') + 1);
+
+  const signatures = [...value.matchAll(/\bdkim=([a-z]+)([^;]*)/gi)].map((m) => ({
+    result: m[1].toLowerCase(),
+    domain: /\bheader\.d=([^\s;]+)/i.exec(m[2])?.[1].toLowerCase(),
+  }));
+  if (signatures.length) {
+    out.dkim = signatures.some((sig) => sig.result === 'pass') ? 'pass' : signatures[0].result;
+    out.dkimPassDomains = signatures.filter((sig) => sig.result === 'pass' && sig.domain).map((sig) => sig.domain as string);
+  }
+
+  const dmarc = pick('dmarc');
   if (dmarc) out.dmarc = dmarc;
+  const compauth = pick('compauth');
+  if (compauth) out.compauth = compauth;
   return out;
 }
 
@@ -118,6 +146,28 @@ export function checkSender(email: EmailInput): Finding[] {
     }
     if (!dmarcPassed && auth.dkim === 'fail') {
       add('auth-dkim-fail', 'suspicious', "Its digital signature did not match (DKIM failed), so it may have been altered or forged.");
+    }
+
+    // A check can pass for the wrong domain: an attacker's own server passes
+    // SPF and DKIM for the attacker's domain while the From line shows someone
+    // else. What matters is a pass for the domain the reader actually sees.
+    const dmarcTrusted = dmarcPassed || auth.dmarc === 'bestguesspass';
+    const alreadyFailed = findings.some((f) => f.id.startsWith('auth-'));
+    if (fromDomain && !dmarcTrusted && !alreadyFailed) {
+      const spfAligned = auth.spf === 'pass' && !!auth.spfDomain && registrableDomain(auth.spfDomain) === fromDomain;
+      const dkimAligned = auth.dkimPassDomains.some((d) => registrableDomain(d) === fromDomain);
+      if ((!spfAligned && !dkimAligned) || auth.compauth === 'fail') {
+        const others = [...new Set([auth.spf === 'pass' ? auth.spfDomain : undefined, ...auth.dkimPassDomains].filter(Boolean))];
+        add(
+          'auth-unaligned',
+          'suspicious',
+          others.length
+            ? `Nothing confirms this email really came from ${fromDomain}. The checks that passed were for ${others.join(' and ')}.`
+            : `Nothing confirms this email really came from ${fromDomain}: none of the sender checks passed.`,
+        );
+      } else if (auth.dmarc === 'none') {
+        add('auth-no-dmarc', 'info', `${fromDomain} has not set up protection against forgery (no DMARC policy), though this email did pass a check for it.`);
+      }
     }
   }
 
