@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mail Check: install</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 640px; margin: 48px auto; padding: 0 20px; }
+      h1 { display: flex; align-items: center; gap: 12px; font-size: 28px; }
+      .button { display: inline-block; padding: 12px 20px; border-radius: 6px; background: #1f4e79; color: #fff; text-decoration: none; font-weight: 600; }
+      li { margin: 10px 0; }
+      .note { color: #6b6b6b; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <h1><img src="icon-64.png" width="40" height="40" alt="" /> Mail Check</h1>
+    <p>
+      A "Check email" button for Outlook. It checks an email and its attachments for signs of phishing or
+      malware, on your own device, before you open anything.
+    </p>
+    <p><a class="button" href="manifest.xml" download="manifest.xml">Download manifest.xml</a></p>
+    <h2>Add it to Outlook</h2>
+    <ol>
+      <li>Download the file with the button above.</li>
+      <li>
+        Open <a href="https://aka.ms/olksideload" target="_blank" rel="noopener">aka.ms/olksideload</a>.
+        Outlook on the web opens with an add-ins window.
+      </li>
+      <li>Choose <strong>My add-ins</strong>, scroll to <strong>Custom Addins</strong>, then <strong>Add a custom add-in → Add from File</strong>.</li>
+      <li>Pick the <code>manifest.xml</code> you downloaded and confirm.</li>
+      <li>Open an email. <strong>Check email</strong> is in the message's apps menu.</li>
+    </ol>
+    <p class="note">
+      In Outlook on Windows the button can take up to 24 hours to appear. If "Add from File" is missing, your
+      Microsoft 365 administrator has turned off custom add-ins.
+    </p>
+    <p class="note">
+      Nothing from your email is sent anywhere. This site only serves the add-in's code.
+      <a href="https://github.com/joelb564/outlook-mail-check">Source on GitHub</a>.
+    </p>
+  </body>
+</html>

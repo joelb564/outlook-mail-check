@@ -36,8 +36,8 @@ Everything runs on your own device, inside Outlook.
 
 ## Install
 
-1. Open the published site and download `manifest.xml`
-   (`https://<owner>.github.io/<repo>/manifest.xml`).
+1. Open the published site (`https://<owner>.github.io/<repo>/`) and press
+   **Download manifest.xml**.
 2. Go to <https://aka.ms/olksideload>. Outlook on the web opens with the
    add-ins dialog.
 3. Choose **My add-ins**, then under **Custom Addins** choose
