@@ -1,0 +1,66 @@
+// Builds harmless files that trigger each attachment check, for testing the
+// add-in on real email. None of them contains working code of any kind.
+// Usage: node scripts/make-test-kit.mjs [output-folder]
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { strToU8, zipSync } from 'fflate';
+
+const out = process.argv[2] ?? 'test-kit';
+mkdirSync(out, { recursive: true });
+const write = (name, bytes) => writeFileSync(join(out, name), bytes);
+
+const types = strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+const doc = strToU8('<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body/></w:document>');
+
+// 1. "Macro that runs automatically": a placeholder file with the marker text only. Not a real macro.
+write('1-macro-test.docm', zipSync({
+  '[Content_Types].xml': types,
+  'word/document.xml': doc,
+  'word/vbaProject.bin': strToU8('MAIL CHECK TEST FILE. Marker only: Document_Open. This is not a macro.'),
+}));
+
+// 2. "Loads content from the internet": points at a reserved address that can never exist.
+write('2-remote-template-test.docx', zipSync({
+  '[Content_Types].xml': types,
+  'word/document.xml': doc,
+  'word/_rels/settings.xml.rels': strToU8(
+    '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate" ' +
+    'Target="https://mail-check-test.invalid/template.dotm" TargetMode="External"/></Relationships>'),
+}));
+
+// 3. "PDF contains script": the script names appear, but the script itself is empty.
+write('3-script-test.pdf', strToU8(
+  '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /OpenAction 3 0 R >>\nendobj\n' +
+  '2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n' +
+  '3 0 obj\n<< /S /JavaScript /JS () >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n'));
+
+// 4. "Program disguised as a picture": the two-byte program signature followed by plain text. Cannot run.
+write('4-disguised-test.jpg', Uint8Array.from([0x4d, 0x5a, ...strToU8(' MAIL CHECK TEST FILE. Not a program.')]));
+
+// 5. "Name says PDF, content is something else".
+write('5-mismatch-test.pdf', zipSync({ 'readme.txt': strToU8('MAIL CHECK TEST FILE.') }));
+
+// 6. "Archive contains a dangerous file" and "archive inside an archive". The .js file is a comment only.
+write('6-archive-test.zip', zipSync({
+  'invoice.pdf.js': strToU8('// MAIL CHECK TEST FILE. This script does nothing.\n'),
+  'inner.zip': zipSync({ 'readme.txt': strToU8('MAIL CHECK TEST FILE.') }),
+}));
+
+// 7. A clean control: should produce no findings.
+write('7-clean-control.pdf', strToU8(
+  '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n' +
+  '2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n'));
+
+// The test email body: every address is reserved for testing and leads nowhere.
+write('test-email-body.html', strToU8(`<p>Mail Check test email. Every link below is a harmless test address.</p>
+<ul>
+<li><a href="http://192.0.2.7/login">https://www.mybank.com/login</a> (text shows a different site; numeric address)</li>
+<li><a href="https://paypal.com@mail-check-test.invalid/">Sign in</a> (username trick)</li>
+<li><a href="https://paypa1.invalid/">Account</a> (lookalike name)</li>
+<li><a href="https://xn--80ak6aa92e.invalid/">Shop</a> (special characters)</li>
+<li><a href="https://bit.ly/">Offer</a> (link shortener)</li>
+<li><a href="https://www.example.org/">An ordinary link</a> (should not be flagged)</li>
+</ul>`));
+
+console.log(`Wrote test kit to ${out}`);
