@@ -174,7 +174,7 @@ Findings and severities:
 
 | id | condition | severity |
 |---|---|---|
-| `link-text-mismatch` | visible text itself looks like a URL or domain, and its registrable domain differs from the destination's | high |
+| `link-text-mismatch` | visible text itself looks like a URL or domain (real domain endings only), and its registrable domain differs from the destination's | suspicious (changed during build: newsletters do this legitimately) |
 | `link-userinfo` | URL has a username part (`https://paypal.com@evil.example/`) | high |
 | `link-lookalike` | `lookalikeOf(destination domain)` is non-null | high |
 | `link-ip` | host is an IPv4 or IPv6 literal | suspicious |
