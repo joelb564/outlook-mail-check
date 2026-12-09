@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import { checkLinks, extractLinks } from '../src/checks/links';
+import { unwrapSafeLink } from '../src/domains';
+import { ids, makeEmail } from './helpers';
+
+const body = (href: string, text = 'Click here') => `<p><a href="${href}">${text}</a></p>`;
+const run = (href: string, text?: string) => checkLinks(makeEmail({ bodyHtml: body(href, text) }));
+
+describe('unwrapSafeLink', () => {
+  it('returns the real destination of a Safe Links URL', () => {
+    expect(
+      unwrapSafeLink('https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.org%2Fa%3Fb%3D1&data=x'),
+    ).toBe('https://example.org/a?b=1');
+  });
+  it('leaves other URLs alone', () => {
+    expect(unwrapSafeLink('https://example.org/a')).toBe('https://example.org/a');
+  });
+});
+
+describe('extractLinks', () => {
+  it('returns http and https links with their text', () => {
+    expect(extractLinks(body('https://example.org/a', 'Read more'))).toEqual([
+      { href: 'https://example.org/a', text: 'Read more' },
+    ]);
+  });
+  it('ignores mailto and javascript links', () => {
+    const html = '<a href="mailto:a@example.org">m</a><a href="javascript:alert(1)">j</a>';
+    expect(extractLinks(html)).toEqual([]);
+  });
+  it('does not execute or load anything from the body', () => {
+    const html =
+      '<script>window.__ran = true</script><img src="https://tracker.invalid/p.gif" onerror="window.__ran = true"><a href="https://example.org/">x</a>';
+    expect(extractLinks(html)).toHaveLength(1);
+    expect((window as unknown as { __ran?: boolean }).__ran).toBeUndefined();
+    expect(document.querySelector('img')).toBeNull();
+  });
+});
+
+describe('checkLinks', () => {
+  it('reports nothing for an ordinary link', () => {
+    const r = run('https://example.org/news');
+    expect(r.findings).toEqual([]);
+    expect(r.domains).toEqual(['example.org']);
+  });
+  it('flags link text that shows a different site as high', () => {
+    const r = run('https://evil.example.net/login', 'https://www.mybank.com/login');
+    const hit = r.findings.find((f) => f.id === 'link-text-mismatch');
+    expect(hit?.severity).toBe('high');
+    expect(hit?.subject).toBe('evil.example.net');
+  });
+  it('does not flag plain-word link text', () => {
+    expect(ids(run('https://example.org/x', 'Click here').findings)).not.toContain('link-text-mismatch');
+  });
+  it('does not flag text showing the same site', () => {
+    expect(ids(run('https://mybank.com/login', 'www.mybank.com').findings)).not.toContain('link-text-mismatch');
+  });
+  it('flags a username trick as high', () => {
+    const r = run('https://paypal.com@evil.example.net/');
+    expect(r.findings.find((f) => f.id === 'link-userinfo')?.severity).toBe('high');
+  });
+  it('flags a lookalike destination as high', () => {
+    const r = run('https://login.paypa1.com/');
+    expect(r.findings.find((f) => f.id === 'link-lookalike')?.severity).toBe('high');
+  });
+  it('flags a raw IP address as suspicious', () => {
+    const r = run('http://192.0.2.7/x');
+    expect(r.findings.find((f) => f.id === 'link-ip')?.severity).toBe('suspicious');
+  });
+  it('flags a punycode host as suspicious', () => {
+    const r = run('https://xn--e1awd7f.com/');
+    expect(r.findings.find((f) => f.id === 'link-punycode')?.severity).toBe('suspicious');
+  });
+  it('flags a URL shortener as suspicious', () => {
+    const r = run('https://bit.ly/3abc');
+    expect(r.findings.find((f) => f.id === 'link-shortener')?.severity).toBe('suspicious');
+  });
+  it('checks the real destination behind Safe Links and never flags the rewrite', () => {
+    const r = run('https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2F192.0.2.7%2Fx&data=abc');
+    expect(r.findings.find((f) => f.id === 'link-ip')?.subject).toBe('192.0.2.7');
+    expect(JSON.stringify(r.findings)).not.toContain('safelinks');
+    expect(r.domains).not.toContain('outlook.com');
+  });
+  it('reports the same host once', () => {
+    const html = Array.from({ length: 5 }, () => body('http://192.0.2.7/x')).join('');
+    const r = checkLinks(makeEmail({ bodyHtml: html }));
+    expect(r.findings.filter((f) => f.id === 'link-ip')).toHaveLength(1);
+  });
+  it('survives a malformed href', () => {
+    expect(() => run('https://exa mple.org:99999/')).not.toThrow();
+  });
+});

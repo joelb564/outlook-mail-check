@@ -15,3 +15,20 @@ export function registrableDomain(hostOrAddress: string): string | null {
 export function hasPunycode(host: string): boolean {
   return host.toLowerCase().split('.').some((label) => label.startsWith('xn--'));
 }
+
+/**
+ * Microsoft 365 rewrites links to pass through its Safe Links service.
+ * Returns the real destination of such a link, or the input unchanged.
+ */
+export function unwrapSafeLink(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.toLowerCase().endsWith('safelinks.protection.outlook.com')) {
+      const real = parsed.searchParams.get('url');
+      if (real && /^https?:\/\//i.test(real)) return real;
+    }
+  } catch {
+    // Not a parseable URL; leave it for the caller to handle.
+  }
+  return url;
+}
