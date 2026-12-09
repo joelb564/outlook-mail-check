@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mail Check</title>
+    <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+    <style>
+      :root { color-scheme: light dark; --high: #b3261e; --amber: #9a5b00; --muted: #6b6b6b; --line: #d9d9d9; }
+      @media (prefers-color-scheme: dark) { :root { --high: #ff8a80; --amber: #ffb74d; --muted: #a8a8a8; --line: #444; } }
+      body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 12px; overflow-wrap: anywhere; }
+      .verdict { font-size: 18px; font-weight: 600; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); border-left-width: 6px; }
+      .verdict-high-risk { border-left-color: var(--high); color: var(--high); }
+      .verdict-suspicious { border-left-color: var(--amber); color: var(--amber); }
+      .verdict-no-problems { border-left-color: var(--muted); }
+      .summary { margin: 6px 0 0; color: var(--muted); }
+      h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 18px 0 6px; }
+      h3 { font-size: 14px; margin: 10px 0 4px; }
+      ul { margin: 0; padding-left: 18px; }
+      li { margin: 4px 0; }
+      .finding-high::marker { color: var(--high); }
+      .finding-suspicious::marker { color: var(--amber); }
+      .finding-info, .quiet, .status { color: var(--muted); }
+      .quiet { margin: 0 0 4px; }
+      .status-error { color: var(--high); }
+      .vt-link { font-size: 13px; }
+      .limit { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <main id="app"><p class="status">Loading…</p></main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
