@@ -1,7 +1,6 @@
 import { analyze } from './analyze';
 import { readEmail } from './outlook';
 import { renderError, renderLoading, renderReport } from './render';
-import { mountVirusTotalTest } from './vtprobe';
 
 let run = 0;
 
@@ -27,8 +26,6 @@ async function check(root: HTMLElement): Promise<void> {
 Office.onReady(() => {
   const root = document.getElementById('app');
   if (!root) return;
-  const advanced = document.getElementById('advanced');
-  if (advanced) mountVirusTotalTest(advanced);
   Office.context.mailbox?.addHandlerAsync?.(Office.EventType.ItemChanged, () => void check(root));
   void check(root);
 });

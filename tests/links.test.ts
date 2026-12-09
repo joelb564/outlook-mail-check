@@ -144,3 +144,12 @@ describe('checkLinks with redirect wrappers', () => {
     ]);
   });
 });
+
+describe('checkLinks with tracking links', () => {
+  it('judges and lists a Mandrill tracking link by its real destination', () => {
+    const p = btoa(JSON.stringify({ s: 'sig', v: 2, p: JSON.stringify({ u: 1, v: 2, url: 'http://192.0.2.7/login', id: 'a' }) }));
+    const r = run(`https://mandrillapp.com/track/click/1/192.0.2.7?p=${p}`, 'track your order');
+    expect(r.findings.find((f) => f.id === 'link-ip')?.subject).toBe('192.0.2.7');
+    expect(r.links).toEqual([{ text: 'track your order', url: 'http://192.0.2.7/login', host: '192.0.2.7', via: 'mandrillapp.com' }]);
+  });
+});

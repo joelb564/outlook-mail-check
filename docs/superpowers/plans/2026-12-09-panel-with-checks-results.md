@@ -15,6 +15,13 @@ Not yet tested: new Outlook on Windows, Outlook on Mac, a real phishing
 email, a sender that fails SPF/DKIM/DMARC, test files 4 and 6 (fake program,
 zip with a script), which Gmail would not carry.
 
-Known gap: tracking links that carry the destination in the path
-(for example `mandrillapp.com/track/click/<id>/<host>`) are shown as the
-tracking service, not the final site.
+Follow-ups done after this test:
+
+- The VirusTotal test box was removed from the panel (question settled).
+- Tracking links are now read through to the final site: Mandrill links,
+  addresses base64-encoded in a parameter, and addresses embedded in the path.
+  Covered by automated tests; not yet re-checked in Outlook.
+
+Known gap: trackers that use an opaque code with no address inside (for
+example SendGrid and Mailchimp campaign links) can only be shown as the
+tracking service.

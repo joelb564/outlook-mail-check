@@ -49,11 +49,69 @@ export function domainShownInText(text: string): string | null {
 const REDIRECT_PARAMS = ['url', 'q', 'u', 'target', 'dest', 'destination', 'redirect', 'redirect_url', 'redirect_uri', 'link', 'to', 'r', 'goto', 'next', 'continue'];
 const MAX_REDIRECT_DEPTH = 5;
 
+function isWebAddress(value: string | null | undefined): value is string {
+  return !!value && /^https?:\/\//i.test(value) && URL.canParse(value);
+}
+
+function decodeBase64Url(value: string): string | null {
+  try {
+    const padded = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+    return atob(padded);
+  } catch {
+    return null;
+  }
+}
+
+/** Mandrill (Mailchimp) tracking links name the site in the path and carry the full address in "p". */
+function mandrillDestination(link: URL): string | null {
+  if (!/(^|\.)mandrillapp\.com$/i.test(link.hostname)) return null;
+  const site = /^\/track\/click\/[^/]+\/([^/]+)$/.exec(link.pathname)?.[1];
+  if (!site) return null;
+  try {
+    const outer = JSON.parse(decodeBase64Url(link.searchParams.get('p') ?? '') ?? '');
+    const full = JSON.parse(outer.p).url;
+    if (isWebAddress(full)) return full;
+  } catch {
+    // Fall through to the site named in the path.
+  }
+  const fallback = `https://${site}/`;
+  return /^[a-z0-9.-]+\.[a-z0-9-]+$/i.test(site) && URL.canParse(fallback) ? fallback : null;
+}
+
+/** The real destination a redirect or tracking link carries inside itself, or null. */
+function embeddedDestination(link: URL): string | null {
+  const mandrill = mandrillDestination(link);
+  if (mandrill) return mandrill;
+
+  for (const name of REDIRECT_PARAMS) {
+    const value = link.searchParams.get(name);
+    if (isWebAddress(value)) return value;
+  }
+  // A base64-encoded address in any parameter ("aHR0c" is how "http" encodes).
+  for (const value of link.searchParams.values()) {
+    if (!value.startsWith('aHR0c')) continue;
+    const decoded = decodeBase64Url(value);
+    if (isWebAddress(decoded)) return decoded;
+  }
+  // A whole address as one path segment, as Amazon's mail tracking does.
+  for (const segment of link.pathname.split('/')) {
+    if (!/^https?:/i.test(segment)) continue;
+    try {
+      const decoded = decodeURIComponent(segment);
+      if (isWebAddress(decoded)) return decoded;
+    } catch {
+      // Not valid encoding; ignore.
+    }
+  }
+  return null;
+}
+
 /**
  * Where a link really ends up. Many links pass through a redirect that
  * carries the true address in a parameter: Microsoft Safe Links, Google's
  * link wrapper, mail-tracking services, and open redirects that attackers
- * use to borrow a trusted site's name. Returns the innermost address and,
+ * use to borrow a trusted site's name. Some trackers hide it in the path or
+ * encode it instead. Returns the innermost address and,
  * if there was a redirect, the host of the outermost one.
  */
 export function resolveDestination(url: string): { url: string; via: string | null } {
@@ -66,14 +124,7 @@ export function resolveDestination(url: string): { url: string; via: string | nu
     } catch {
       break;
     }
-    let next: string | null = null;
-    for (const name of REDIRECT_PARAMS) {
-      const value = parsed.searchParams.get(name);
-      if (value && /^https?:\/\//i.test(value) && URL.canParse(value)) {
-        next = value;
-        break;
-      }
-    }
+    const next = embeddedDestination(parsed);
     if (!next) break;
     via ??= parsed.hostname.toLowerCase();
     current = next;
