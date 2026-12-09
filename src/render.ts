@@ -59,7 +59,8 @@ function renderLinkTargets(wrap: HTMLElement, links: LinkTarget[]): void {
   for (const [host, group] of bySite) {
     const site = el('div', undefined, 'link-site');
     site.append(el('h3', host));
-    if (host.includes('.') && !host.startsWith('(')) {
+    const isSite = group.some((link) => link.url !== '');
+    if (isSite && host.includes('.') && !host.startsWith('(')) {
       const kind = IPV4.test(host) ? 'ip-address' : 'domain';
       site.append(virusTotalLink(`https://www.virustotal.com/gui/${kind}/${encodeURIComponent(host)}`));
     }

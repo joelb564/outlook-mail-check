@@ -16,8 +16,22 @@ with a Microsoft 365 mailbox.
   wrappers are seen through.
 - **Where the links go:** every link's real destination is listed as plain
   text, grouped by site, so you never need to hover over a link in the email.
-- **Attachments:** real file type versus the name, dangerous types, Office
-  macros and remote templates, PDF scripts, and what is inside zip archives.
+- **Attachments:** real file type versus the name, anything that can run a
+  program or script, disguised names, Office macros, command fields and
+  remote templates, PDF scripts and links (including ones hidden in
+  compressed parts), web-page files with code, and what is inside zip
+  archives. Files it cannot look inside are listed as not checked.
+- **Wording:** instructions to run a command yourself.
+
+## What it cannot do
+
+- Recognise known malware by signature, or see what a file does when run.
+- Read QR codes or text inside images.
+- Look inside RAR, 7-Zip or password-protected archives (it flags them).
+- Check emails attached to the email.
+- Tell whether a real, working website is a fake sign-in page.
+- Catch an email with no link or attachment that asks you to phone a number
+  or reply with information.
 
 The verdict is **High risk**, **Suspicious** or **No problems found**. It
 never says an email is safe: no tool can prove that.

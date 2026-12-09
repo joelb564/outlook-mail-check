@@ -1,14 +1,44 @@
 import type { AttachmentInput, Finding } from '../types';
 
 export type Sniffed =
-  | 'exe' | 'zip' | 'ole' | 'pdf' | 'rtf' | 'png' | 'jpeg' | 'gif' | 'iso' | 'lnk' | 'html' | 'unknown';
+  | 'exe' | 'zip' | 'ole' | 'pdf' | 'rtf' | 'png' | 'jpeg' | 'gif' | 'iso' | 'lnk' | 'html'
+  | 'onenote' | 'cab' | 'rar' | '7z' | 'gzip' | 'xz' | 'bzip2' | 'unknown';
 
+/**
+ * Extensions for files that can run a program, script or command, install
+ * software, or make Windows or macOS do so when opened. Anything that can
+ * run something belongs here.
+ */
 export const DANGEROUS_EXT = new Set([
-  'exe', 'scr', 'com', 'pif', 'bat', 'cmd', 'ps1', 'js', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'hta',
-  'lnk', 'iso', 'img', 'vhd', 'vhdx', 'msi', 'jar', 'one', 'chm', 'cpl', 'dll', 'reg',
+  // Programs and installers
+  'exe', 'scr', 'com', 'pif', 'cpl', 'dll', 'msi', 'msp', 'mst', 'msu', 'msix', 'msixbundle', 'appx',
+  'appxbundle', 'appinstaller', 'application', 'appref-ms', 'gadget', 'jar', 'jnlp', 'cab',
+  // Scripts
+  'bat', 'cmd', 'ps1', 'ps1xml', 'ps2', 'psm1', 'psd1', 'js', 'jse', 'vbs', 'vbe', 'vb', 'ws', 'wsf',
+  'wsh', 'wsc', 'sct', 'hta', 'py', 'pyw', 'pyz', 'rb', 'pl', 'sh', 'bash',
+  // Shortcuts and files that make Windows fetch or run something
+  'lnk', 'url', 'website', 'scf', 'rdp', 'msc', 'reg', 'inf', 'chm', 'hlp', 'diagcab', 'diagpkg',
+  'search-ms', 'searchconnector-ms', 'library-ms', 'settingcontent-ms', 'theme', 'themepack',
+  // Disc and disk images, which hide their contents from scanners
+  'iso', 'img', 'vhd', 'vhdx', 'wim',
+  // Office add-ins, databases with code, data connections, OneNote
+  'xll', 'wll', 'xlam', 'ppam', 'ade', 'adp', 'accde', 'mde', 'iqy', 'slk', 'one', 'onepkg',
+  // macOS, Linux and phone installers
+  'dmg', 'pkg', 'command', 'scpt', 'workflow', 'deb', 'rpm', 'apk',
 ]);
 
-const HTML_EXT = new Set(['html', 'htm', 'shtml', 'svg']);
+/** Archive formats Mail Check cannot look inside. */
+export const UNINSPECTED_ARCHIVE_EXT = new Set([
+  'rar', '7z', 'gz', 'tgz', 'tar', 'bz2', 'xz', 'z', 'lzh', 'lha', 'ace', 'arj', 'uu', 'uue', '001',
+]);
+
+/** Types with nothing to run in them, which need no special check. */
+export const PLAIN_EXT = new Set([
+  'txt', 'csv', 'tsv', 'log', 'md', 'json', 'ics', 'vcf', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp',
+  'tif', 'tiff', 'heic', 'ico', 'mp3', 'mp4', 'm4a', 'wav', 'mov', 'avi', 'mkv', 'webm', 'ogg',
+]);
+
+export const HTML_EXT = new Set(['html', 'htm', 'shtml', 'svg', 'mht', 'mhtml', 'xhtml', 'xht']);
 export const OFFICE_ZIP_EXT = new Set(['docx', 'xlsx', 'pptx', 'docm', 'xlsm', 'pptm', 'dotm', 'xltm', 'potm', 'ppsx', 'ppsm']);
 
 const EXPECTED: Record<string, Sniffed> = {
@@ -21,7 +51,9 @@ const EXPECTED: Record<string, Sniffed> = {
 const DESCRIPTION: Record<Sniffed, string> = {
   exe: 'a Windows program', zip: 'a zip archive', ole: 'an older Office document', pdf: 'a PDF',
   rtf: 'a rich-text document', png: 'a PNG image', jpeg: 'a JPEG image', gif: 'a GIF image',
-  iso: 'a disc image', lnk: 'a Windows shortcut', html: 'a web page', unknown: 'an unrecognised format',
+  iso: 'a disc image', lnk: 'a Windows shortcut', html: 'a web page', onenote: 'a OneNote notebook',
+  cab: 'a Windows installer archive', rar: 'a RAR archive', '7z': 'a 7-Zip archive', gzip: 'a gzip archive',
+  xz: 'an XZ archive', bzip2: 'a bzip2 archive', unknown: 'an unrecognised format',
 };
 
 function startsWith(bytes: Uint8Array, signature: number[], offset = 0): boolean {
@@ -44,6 +76,13 @@ export function sniffType(bytes: Uint8Array): Sniffed {
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'png';
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) return 'jpeg';
   if (startsWith(bytes, [0x4c, 0x00, 0x00, 0x00, 0x01, 0x14, 0x02, 0x00])) return 'lnk';
+  if (startsWith(bytes, [0xe4, 0x52, 0x5c, 0x7b, 0x8c, 0xd8, 0xa7, 0x4d])) return 'onenote';
+  if (startsWith(bytes, [0x4d, 0x53, 0x43, 0x46])) return 'cab';
+  if (startsWith(bytes, [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07])) return 'rar';
+  if (startsWith(bytes, [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])) return '7z';
+  if (startsWith(bytes, [0x1f, 0x8b])) return 'gzip';
+  if (startsWith(bytes, [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00])) return 'xz';
+  if (startsWith(bytes, [0x42, 0x5a, 0x68])) return 'bzip2';
   const head = ascii(bytes, 0, 1024);
   if (head.startsWith('GIF87a') || head.startsWith('GIF89a')) return 'gif';
   if (head.startsWith('{\\rtf')) return 'rtf';
@@ -51,7 +90,7 @@ export function sniffType(bytes: Uint8Array): Sniffed {
   if (ascii(bytes, 0x8001, 5) === 'CD001') return 'iso';
   // Skip a UTF-8 byte-order mark and leading whitespace before looking for markup.
   const text = head.replace(/^(?:ï»¿)?\s*/, '').toLowerCase();
-  if (text.startsWith('<html') || text.startsWith('<!doctype html') || text.startsWith('<script')) return 'html';
+  if (/^<(html|!doctype html|script|svg|\?xml[^>]*>\s*<(svg|html))/.test(text) || /<script[\s>]/.test(text)) return 'html';
   return 'unknown';
 }
 
@@ -73,6 +112,20 @@ export function hasDangerousDoubleExtension(name: string): boolean {
   return disguise && (DANGEROUS_EXT.has(last) || last === 'html' || last === 'htm');
 }
 
+/** Characters that are invisible or reverse the reading direction, used to disguise a file's real ending. */
+const HIDDEN_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/;
+/** A run of spaces (or similar) before the final extension pushes it out of view. */
+const PADDED_EXTENSION = /[\s\u00A0_]{5,}\.[^.\s]+$|[.\s]$/;
+
+/** Content that is really a program, shortcut or container, whatever the name says. */
+const DISGUISABLE: ReadonlySet<Sniffed> = new Set<Sniffed>(['exe', 'lnk', 'iso', 'onenote', 'cab']);
+const UNINSPECTED_SNIFFED: ReadonlySet<Sniffed> = new Set<Sniffed>(['rar', '7z', 'gzip', 'xz', 'bzip2']);
+
+/** True if this is an archive format Mail Check cannot open, judged by content or name. */
+export function isUninspectedArchive(name: string, sniffed: Sniffed): boolean {
+  return UNINSPECTED_SNIFFED.has(sniffed) || UNINSPECTED_ARCHIVE_EXT.has(extensionOf(name));
+}
+
 export function checkFileType(att: AttachmentInput): Finding[] {
   const bytes = att.bytes ?? new Uint8Array();
   const sniffed = sniffType(bytes);
@@ -83,6 +136,12 @@ export function checkFileType(att: AttachmentInput): Finding[] {
   const add = (id: string, severity: Finding['severity'], reason: string) =>
     findings.push({ id, severity, area: 'attachment', subject: att.name, reason });
 
+  if (HIDDEN_CHARS.test(att.name)) {
+    add('name-hidden-chars', 'high', 'The file name contains invisible characters that disguise what kind of file it really is.');
+  }
+  if (PADDED_EXTENSION.test(att.name)) {
+    add('name-padding', 'high', 'The file name is padded so that its real ending is pushed out of sight.');
+  }
   if (DANGEROUS_EXT.has(ext)) {
     add('type-dangerous', 'high', `Files ending in .${ext} can run programs or commands on your computer.`);
   }
@@ -93,8 +152,8 @@ export function checkFileType(att: AttachmentInput): Finding[] {
     add('type-double-ext', 'high', 'The file name is written to look like a document but is really a different kind of file.');
   }
 
-  const disguisedProgram = (sniffed === 'exe' || sniffed === 'lnk') && !DANGEROUS_EXT.has(ext);
-  if (disguisedProgram) {
+  const disguised = DISGUISABLE.has(sniffed) && !DANGEROUS_EXT.has(ext);
+  if (disguised) {
     add('type-disguised-exe', 'high', `This is really ${DESCRIPTION[sniffed]}, hidden behind a${ext ? ` .${ext}` : 'n unmarked'} name.`);
   } else if (sniffed === 'rtf' && (ext === 'doc' || ext === 'docx')) {
     add('type-rtf', 'suspicious', 'This is a rich-text file named as a Word document, a format often used in attacks.');

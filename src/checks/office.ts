@@ -119,6 +119,21 @@ function checkModern(att: AttachmentInput, bytes: Uint8Array): Finding[] {
   if (listing.entries.some((e) => /(^|\/)embeddings\//i.test(e.name))) {
     add('office-ole-object', 'suspicious', 'Has another file embedded inside it.');
   }
+  if (listing.entries.some((e) => /(^|\/)macrosheets\//i.test(e.name))) {
+    add('office-xlm-macro', 'high', 'Contains an old-style Excel macro sheet, a hidden way to run commands that is rarely used legitimately.');
+  }
+  if (listing.entries.some((e) => /(^|\/)activeX\//i.test(e.name))) {
+    add('office-activex', 'suspicious', 'Contains an embedded control (ActiveX) that can run code.');
+  }
+  // A DDE field makes Word or Excel run a command when the document opens.
+  for (const entry of listing.entries) {
+    if (!/^(word\/(document|header\d*|footer\d*)\.xml|xl\/worksheets\/[^/]+\.xml)$/i.test(entry.name)) continue;
+    const content = readZipEntry(bytes, entry.name);
+    if (content && (indexOfBytes(content, 'DDEAUTO') !== -1 || /<w:instrText[^>]*>\s*DDE\b/.test(decoder.decode(content)))) {
+      add('office-dde', 'high', 'Contains a field that runs a command on your computer when the document is opened.');
+      break;
+    }
+  }
   return findings;
 }
 
@@ -129,6 +144,9 @@ function checkLegacy(att: AttachmentInput, bytes: Uint8Array): Finding[] {
 
   if (indexOfBytes(bytes, utf16le('EncryptedPackage')) !== -1) {
     add('office-encrypted', 'suspicious', 'The document is password-protected, so its contents could not be checked.');
+  }
+  if (indexOfBytes(bytes, 'DDEAUTO') !== -1 || indexOfBytes(bytes, utf16le('DDEAUTO')) !== -1) {
+    add('office-dde', 'high', 'Contains a field that runs a command on your computer when the document is opened.');
   }
   if (indexOfBytes(bytes, utf16le('_VBA_PROJECT')) !== -1) {
     if (hasAutorunMarker(bytes)) {

@@ -10,21 +10,78 @@ export interface Link {
   text: string;
 }
 
+export interface BodyScan {
+  /** Ordinary web links: anchors, image-map areas, form targets and addresses written as plain text. */
+  links: Link[];
+  /** Links that use something other than a web address, such as file: or search-ms:. */
+  special: { scheme: string; href: string; text: string }[];
+  hasForm: boolean;
+  /** Visible text, for wording checks. */
+  text: string;
+}
+
+export const PLAIN_TEXT_LABEL = '(written as plain text)';
+export const SPECIAL_HOST = '(not a web address)';
+
+/** Link types that are normal in email and need no comment. */
+const QUIET_SCHEMES = new Set(['mailto', 'tel', 'sms', 'cid']);
+/** Link types that make the computer open a file, run a tool, or execute code. */
+const ACTIVE_SCHEMES = /^(file|javascript|vbscript|data|jar|mhtml|smb|search-ms|search|ms-[a-z0-9-]+)$/;
+const URL_IN_TEXT = /https?:\/\/[^\s<>"')\]]+/gi;
+
 /**
- * The web links in an HTML body. The body is parsed into a detached
+ * Everything link-like in an HTML body. The body is parsed into a detached
  * document, which runs no scripts and loads no images, and is never
  * inserted into the page.
  */
-export function extractLinks(bodyHtml: string): Link[] {
+export function scanBody(bodyHtml: string): BodyScan {
   const doc = new DOMParser().parseFromString(bodyHtml, 'text/html');
   const links: Link[] = [];
-  for (const anchor of Array.from(doc.querySelectorAll('a[href]'))) {
-    const raw = (anchor.getAttribute('href') ?? '').trim();
-    if (!/^https?:\/\//i.test(raw)) continue;
-    links.push({ href: raw, text: (anchor.textContent ?? '').trim() });
+  const special: BodyScan['special'] = [];
+
+  const consider = (raw: string, text: string) => {
+    const href = raw.trim();
+    if (/^https?:\/\//i.test(href)) {
+      links.push({ href, text });
+      return;
+    }
+    const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1].toLowerCase();
+    if (scheme && !QUIET_SCHEMES.has(scheme)) special.push({ scheme, href, text });
+  };
+
+  for (const element of Array.from(doc.querySelectorAll('a[href], area[href]'))) {
+    consider(element.getAttribute('href') ?? '', (element.textContent ?? '').trim());
   }
-  return links;
+  const forms = Array.from(doc.querySelectorAll('form'));
+  for (const form of forms) {
+    const action = form.getAttribute('action');
+    if (action) consider(action, '(form in the email)');
+  }
+
+  // Addresses written out as text, outside any link.
+  for (const anchor of Array.from(doc.querySelectorAll('a, script, style'))) anchor.remove();
+  const text = doc.body?.textContent ?? '';
+  for (const match of text.matchAll(URL_IN_TEXT)) {
+    links.push({ href: match[0].replace(/[.,;:!?]+$/, ''), text: PLAIN_TEXT_LABEL });
+  }
+
+  return { links, special, hasForm: forms.length > 0, text };
 }
+
+/** The ordinary web links in an HTML body. */
+export function extractLinks(bodyHtml: string): Link[] {
+  return scanBody(bodyHtml).links.filter((link) => link.text !== PLAIN_TEXT_LABEL);
+}
+
+/** Wording that tells the reader to run something themselves ("ClickFix" lures). */
+const RUN_COMMAND = [
+  /\bwin(dows)?\s*(key)?\s*\+\s*r\b/i,
+  /\b(powershell|pwsh)(\.exe)?\s+-\w/i,
+  /\b(mshta|rundll32|regsvr32|wscript|cscript|certutil|bitsadmin)(\.exe)?\s+\S*[\\/:.-]/i,
+  /\bcmd(\.exe)?\s+\/[ck]\b/i,
+  /\b(invoke-webrequest|invoke-expression|invoke-restmethod)\b/i,
+  /\|\s*(iex|sh|bash|zsh)\b/i,
+];
 
 function isIpHost(host: string): boolean {
   return IPV4.test(host) || host.startsWith('[');
@@ -86,8 +143,20 @@ export function checkLinks(email: EmailInput): { findings: Finding[]; domains: s
   const seen = new Set<string>();
   const domains = new Set<string>();
   const links = new Map<string, LinkTarget>();
-  for (const link of extractLinks(email.bodyHtml)) {
-    const result = checkUrl(link.href, link.text);
+  const addFinding = (finding: Finding) => {
+    const key = `${finding.id}|${finding.subject}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    findings.push(finding);
+  };
+
+  const body = scanBody(email.bodyHtml);
+  const anchorTargets = new Set<string>();
+  for (const link of body.links) {
+    const result = checkUrl(link.href, link.text === PLAIN_TEXT_LABEL ? '' : link.text);
+    // An address typed out in the text is only worth listing if no real link already goes there.
+    if (link.text === PLAIN_TEXT_LABEL && anchorTargets.has(result.url)) continue;
+    anchorTargets.add(result.url);
     const listKey = `${result.url}|${link.text}`;
     if (!links.has(listKey)) {
       links.set(listKey, {
@@ -98,12 +167,40 @@ export function checkLinks(email: EmailInput): { findings: Finding[]; domains: s
       });
     }
     if (result.domain) domains.add(result.domain);
-    for (const finding of result.findings) {
-      const key = `${finding.id}|${finding.subject}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      findings.push(finding);
-    }
+    result.findings.forEach(addFinding);
   }
+
+  for (const link of body.special) {
+    const active = ACTIVE_SCHEMES.test(link.scheme);
+    addFinding({
+      id: 'link-scheme',
+      severity: active ? 'high' : 'suspicious',
+      area: 'links',
+      subject: link.scheme,
+      reason: active
+        ? `A link uses "${link.scheme}:", which makes your computer open a file or run something instead of visiting a website.`
+        : `A link uses the unusual type "${link.scheme}:" instead of a normal web address.`,
+    });
+    const listKey = `${link.href}|${link.text}`;
+    if (!links.has(listKey)) links.set(listKey, { text: link.text, url: link.href, host: SPECIAL_HOST });
+  }
+
+  if (body.hasForm) {
+    addFinding({
+      id: 'body-form',
+      severity: 'suspicious',
+      area: 'links',
+      reason: 'The email contains a form to fill in, which genuine senders almost never do.',
+    });
+  }
+  if (RUN_COMMAND.some((pattern) => pattern.test(body.text))) {
+    addFinding({
+      id: 'body-command',
+      severity: 'high',
+      area: 'links',
+      reason: 'The email tells you to run a command on your computer. Genuine senders do not ask this.',
+    });
+  }
+
   return { findings, domains: [...domains], links: [...links.values()] };
 }
