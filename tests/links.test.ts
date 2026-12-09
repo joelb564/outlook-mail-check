@@ -105,7 +105,9 @@ describe('checkLinks link list', () => {
   });
   it('shows the real destination behind a Safe Links wrapper', () => {
     const r = run('https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.org%2Fa&data=x', 'Open');
-    expect(r.links).toEqual([{ text: 'Open', url: 'https://example.org/a', host: 'example.org' }]);
+    expect(r.links).toEqual([
+      { text: 'Open', url: 'https://example.org/a', host: 'example.org', via: 'eur01.safelinks.protection.outlook.com' },
+    ]);
   });
   it('lists a repeated link once', () => {
     const html = body('https://example.org/a', 'One') + body('https://example.org/a', 'One');
@@ -114,5 +116,31 @@ describe('checkLinks link list', () => {
   it('keeps links with no visible text, such as images', () => {
     const r = checkLinks(makeEmail({ bodyHtml: '<a href="https://example.org/a"><img src="x.png"></a>' }));
     expect(r.links).toEqual([{ text: '', url: 'https://example.org/a', host: 'example.org' }]);
+  });
+});
+
+describe('checkLinks with redirect wrappers', () => {
+  const wrap = (real: string) => `https://www.google.com/url?q=${real}&source=gmail&ust=1796908584621000&sa=E`;
+  it('checks the real destination behind a Google redirect', () => {
+    const html =
+      body(wrap('http://192.0.2.7/login'), 'https://www.mybank.com/login') +
+      body(wrap('https://paypal.com@mail-check-test.invalid/'), 'Sign in') +
+      body(wrap('https://paypa1.invalid/'), 'Account') +
+      body(wrap('https://xn--80ak6aa92e.invalid/'), 'Shop') +
+      body(wrap('https://bit.ly/'), 'Offer') +
+      body(wrap('https://www.example.org/'), 'An ordinary link');
+    const r = checkLinks(makeEmail({ bodyHtml: html }));
+    expect(ids(r.findings).sort()).toEqual(
+      ['link-ip', 'link-lookalike', 'link-punycode', 'link-shortener', 'link-text-mismatch', 'link-userinfo'].sort(),
+    );
+    expect(r.findings.find((f) => f.id === 'link-text-mismatch')?.subject).toBe('192.0.2.7');
+    expect(r.domains).not.toContain('google.com');
+    expect(JSON.stringify(r.findings)).not.toContain('google');
+  });
+  it('lists the real destination and names the redirect it passes through', () => {
+    const r = run(wrap('https://www.example.org/'), 'An ordinary link');
+    expect(r.links).toEqual([
+      { text: 'An ordinary link', url: 'https://www.example.org/', host: 'www.example.org', via: 'www.google.com' },
+    ]);
   });
 });

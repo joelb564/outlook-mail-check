@@ -44,3 +44,39 @@ export function domainShownInText(text: string): string | null {
   const parsed = parse(match[1].toLowerCase());
   return parsed.isIcann && parsed.domain ? parsed.domain : null;
 }
+
+/** Query parameters that redirect services commonly carry the real destination in. */
+const REDIRECT_PARAMS = ['url', 'q', 'u', 'target', 'dest', 'destination', 'redirect', 'redirect_url', 'redirect_uri', 'link', 'to', 'r', 'goto', 'next', 'continue'];
+const MAX_REDIRECT_DEPTH = 5;
+
+/**
+ * Where a link really ends up. Many links pass through a redirect that
+ * carries the true address in a parameter: Microsoft Safe Links, Google's
+ * link wrapper, mail-tracking services, and open redirects that attackers
+ * use to borrow a trusted site's name. Returns the innermost address and,
+ * if there was a redirect, the host of the outermost one.
+ */
+export function resolveDestination(url: string): { url: string; via: string | null } {
+  let current = url;
+  let via: string | null = null;
+  for (let depth = 0; depth < MAX_REDIRECT_DEPTH; depth++) {
+    let parsed: URL;
+    try {
+      parsed = new URL(current);
+    } catch {
+      break;
+    }
+    let next: string | null = null;
+    for (const name of REDIRECT_PARAMS) {
+      const value = parsed.searchParams.get(name);
+      if (value && /^https?:\/\//i.test(value) && URL.canParse(value)) {
+        next = value;
+        break;
+      }
+    }
+    if (!next) break;
+    via ??= parsed.hostname.toLowerCase();
+    current = next;
+  }
+  return { url: current, via };
+}

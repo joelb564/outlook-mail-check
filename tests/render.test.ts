@@ -92,6 +92,12 @@ describe('renderReport', () => {
     expect(root.textContent).toContain('https://evil.example.net/login?id=1');
     expect(root.textContent).toContain('(image or button)');
   });
+  it('says when a link passes through a redirect service', () => {
+    renderReport(root, report({ links: [{ text: 'x', url: 'https://example.org/a', host: 'example.org', via: 'www.google.com' }] }));
+    expect(root.querySelector('.link-via')?.textContent).toBe('via www.google.com');
+    renderReport(root, report({ links: [{ text: 'x', url: 'https://example.org/a', host: 'example.org' }] }));
+    expect(root.querySelector('.link-via')).toBeNull();
+  });
   it('never makes an email link clickable', () => {
     renderReport(root, report({ links: [{ text: 'x', url: 'https://evil.example.net/login', host: 'evil.example.net' }] }));
     for (const a of Array.from(root.querySelectorAll('a'))) {

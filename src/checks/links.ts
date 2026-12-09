@@ -1,5 +1,5 @@
 import type { EmailInput, Finding, LinkTarget } from '../types';
-import { domainShownInText, hasPunycode, registrableDomain, unwrapSafeLink } from '../domains';
+import { domainShownInText, hasPunycode, registrableDomain, resolveDestination } from '../domains';
 import { lookalikeOf } from './sender';
 
 const SHORTENERS = new Set(['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'ow.ly', 'is.gd', 'rebrand.ly', 'cutt.ly']);
@@ -21,7 +21,7 @@ export function extractLinks(bodyHtml: string): Link[] {
   for (const anchor of Array.from(doc.querySelectorAll('a[href]'))) {
     const raw = (anchor.getAttribute('href') ?? '').trim();
     if (!/^https?:\/\//i.test(raw)) continue;
-    links.push({ href: unwrapSafeLink(raw), text: (anchor.textContent ?? '').trim() });
+    links.push({ href: raw, text: (anchor.textContent ?? '').trim() });
   }
   return links;
 }
@@ -30,13 +30,26 @@ function isIpHost(host: string): boolean {
   return IPV4.test(host) || host.startsWith('[');
 }
 
-/** Findings for one link, and the registrable domain it points at (null for IPs and unparseable links). */
-export function checkUrl(href: string, text: string): { findings: Finding[]; domain: string | null } {
+export const UNREADABLE_HOST = '(unreadable address)';
+
+export interface UrlCheck {
+  findings: Finding[];
+  /** Registrable domain of the real destination; null for IPs and unparseable links. */
+  domain: string | null;
+  /** The real destination, with redirect wrappers removed. */
+  url: string;
+  host: string;
+  via: string | null;
+}
+
+/** Findings for one link, judged by where it really ends up. */
+export function checkUrl(href: string, text: string): UrlCheck {
+  const resolved = resolveDestination(href);
   let url: URL;
   try {
-    url = new URL(unwrapSafeLink(href));
+    url = new URL(resolved.url);
   } catch {
-    return { findings: [], domain: null };
+    return { findings: [], domain: null, url: resolved.url, host: UNREADABLE_HOST, via: resolved.via };
   }
   const host = url.hostname.toLowerCase();
   const domain = isIpHost(host) ? null : registrableDomain(host);
@@ -65,10 +78,8 @@ export function checkUrl(href: string, text: string): { findings: Finding[]; dom
   if (domain && SHORTENERS.has(domain)) {
     add('link-shortener', 'suspicious', 'The link uses a shortening service that hides where it really goes.');
   }
-  return { findings, domain };
+  return { findings, domain, url: resolved.url, host, via: resolved.via };
 }
-
-export const UNREADABLE_HOST = '(unreadable address)';
 
 export function checkLinks(email: EmailInput): { findings: Finding[]; domains: string[]; links: LinkTarget[] } {
   const findings: Finding[] = [];
@@ -76,16 +87,16 @@ export function checkLinks(email: EmailInput): { findings: Finding[]; domains: s
   const domains = new Set<string>();
   const links = new Map<string, LinkTarget>();
   for (const link of extractLinks(email.bodyHtml)) {
-    let host = UNREADABLE_HOST;
-    try {
-      host = new URL(link.href).hostname.toLowerCase();
-    } catch {
-      // Listed anyway so the reader can see it.
-    }
-    const listKey = `${link.href}|${link.text}`;
-    if (!links.has(listKey)) links.set(listKey, { text: link.text, url: link.href, host });
-
     const result = checkUrl(link.href, link.text);
+    const listKey = `${result.url}|${link.text}`;
+    if (!links.has(listKey)) {
+      links.set(listKey, {
+        text: link.text,
+        url: result.url,
+        host: result.host,
+        ...(result.via ? { via: result.via } : {}),
+      });
+    }
     if (result.domain) domains.add(result.domain);
     for (const finding of result.findings) {
       const key = `${finding.id}|${finding.subject}`;

@@ -38,9 +38,11 @@ export interface EmailInput {
 export interface LinkTarget {
   /** Visible link text; empty for an image or button. */
   text: string;
-  /** Real destination, with any Safe Links wrapper removed. */
+  /** Real destination, with any redirect wrapper removed. */
   url: string;
   host: string;
+  /** Host of the redirect service the link passes through, if any. */
+  via?: string;
 }
 
 export type Verdict = 'high-risk' | 'suspicious' | 'no-problems';

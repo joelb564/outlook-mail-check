@@ -68,6 +68,7 @@ function renderLinkTargets(wrap: HTMLElement, links: LinkTarget[]): void {
       const item = el('li', undefined, 'link-target');
       const url = link.url.length > MAX_URL_LENGTH ? `${link.url.slice(0, MAX_URL_LENGTH)}…` : link.url;
       item.append(el('span', link.text || '(image or button)', 'link-text'), el('span', url, 'link-url'));
+      if (link.via) item.append(el('span', `via ${link.via}`, 'link-via'));
       list.append(item);
     }
     site.append(list);
