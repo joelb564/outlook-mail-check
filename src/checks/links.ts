@@ -1,10 +1,9 @@
 import type { EmailInput, Finding } from '../types';
-import { hasPunycode, registrableDomain, unwrapSafeLink } from '../domains';
+import { domainShownInText, hasPunycode, registrableDomain, unwrapSafeLink } from '../domains';
 import { lookalikeOf } from './sender';
 
 const SHORTENERS = new Set(['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'ow.ly', 'is.gd', 'rebrand.ly', 'cutt.ly']);
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
-const DOMAIN_IN_TEXT = /^(?:https?:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/:?#]|$)/i;
 
 export interface Link {
   href: string;
@@ -45,10 +44,10 @@ export function checkUrl(href: string, text: string): { findings: Finding[]; dom
   const add = (id: string, severity: Finding['severity'], reason: string) =>
     findings.push({ id, severity, area: 'links', subject: host, reason });
 
-  const shown = DOMAIN_IN_TEXT.exec(text.trim())?.[1];
-  const shownDomain = shown ? registrableDomain(shown) : null;
+  // Suspicious, not high: newsletters routinely show one address and link through a tracking service.
+  const shownDomain = domainShownInText(text);
   if (shownDomain && shownDomain !== domain) {
-    add('link-text-mismatch', 'high', `The link text shows ${shownDomain}, but it actually goes to ${host}.`);
+    add('link-text-mismatch', 'suspicious', `The link text shows ${shownDomain}, but it actually goes to ${host}.`);
   }
   if (url.username) {
     add('link-userinfo', 'high', `The link is written to look like it goes to ${url.username}, but it actually goes to ${host}.`);

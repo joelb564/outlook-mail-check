@@ -42,14 +42,19 @@ describe('checkLinks', () => {
     expect(r.findings).toEqual([]);
     expect(r.domains).toEqual(['example.org']);
   });
-  it('flags link text that shows a different site as high', () => {
+  it('flags link text that shows a different site as suspicious', () => {
     const r = run('https://evil.example.net/login', 'https://www.mybank.com/login');
     const hit = r.findings.find((f) => f.id === 'link-text-mismatch');
-    expect(hit?.severity).toBe('high');
+    expect(hit?.severity).toBe('suspicious');
     expect(hit?.subject).toBe('evil.example.net');
   });
   it('does not flag plain-word link text', () => {
     expect(ids(run('https://example.org/x', 'Click here').findings)).not.toContain('link-text-mismatch');
+  });
+  it('does not mistake a file name or version number in link text for a website', () => {
+    expect(ids(run('https://example.org/x', 'Invoice.pdf').findings)).not.toContain('link-text-mismatch');
+    expect(ids(run('https://example.org/x', 'report.final.docx').findings)).not.toContain('link-text-mismatch');
+    expect(ids(run('https://example.org/x', 'v2.0').findings)).not.toContain('link-text-mismatch');
   });
   it('does not flag text showing the same site', () => {
     expect(ids(run('https://mybank.com/login', 'www.mybank.com').findings)).not.toContain('link-text-mismatch');

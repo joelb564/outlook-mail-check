@@ -1,0 +1,58 @@
+# Mail Check
+
+A "Check email" button for Outlook. It looks at the open email and its
+attachments for signs of phishing or malware and shows a verdict with
+reasons, before you open anything.
+
+Works in new Outlook for Windows, Outlook on the web and Outlook on Mac,
+with a Microsoft 365 mailbox.
+
+## What it checks
+
+- **Sender:** failed authentication (SPF, DKIM, DMARC), reply-to on another
+  domain, lookalike and disguised domains, names that impersonate a brand.
+- **Links:** text that shows one site but goes to another, numeric
+  addresses, shorteners, lookalike destinations. Microsoft Safe Links
+  wrappers are seen through.
+- **Attachments:** real file type versus the name, dangerous types, Office
+  macros and remote templates, PDF scripts, and what is inside zip archives.
+
+The verdict is **High risk**, **Suspicious** or **No problems found**. It
+never says an email is safe: no tool can prove that.
+
+## Privacy
+
+Everything runs on your own device, inside Outlook.
+
+- The email and its attachments are never sent anywhere.
+- Attachments are inspected as raw data. Nothing is opened, displayed or run.
+- Links are read as text. None is ever visited.
+- The published site only serves the panel's code. The one outside script is
+  Microsoft's own Office.js, which Outlook requires.
+- "View on VirusTotal" links open VirusTotal's public page for a file
+  fingerprint or domain only when you click them.
+
+## Install
+
+1. Open the published site and download `manifest.xml`
+   (`https://<owner>.github.io/<repo>/manifest.xml`).
+2. Go to <https://aka.ms/olksideload>. Outlook on the web opens with the
+   add-ins dialog.
+3. Choose **My add-ins**, then under **Custom Addins** choose
+   **Add from File** and pick `manifest.xml`.
+4. Open an email. **Check email** appears in the message's app menu. In
+   Outlook on Windows it can take up to 24 hours to show.
+
+If "Add from File" is missing, your Microsoft 365 administrator has turned
+off custom add-ins and needs to allow it.
+
+## Develop
+
+    npm install
+    npm test
+    ADDIN_BASE_URL=https://<owner>.github.io/<repo> npm run build
+
+Pushing to `main` runs the tests and publishes `dist/` to GitHub Pages
+(repository Settings, Pages, Source: GitHub Actions).
+
+Design and plan: `docs/superpowers/`.

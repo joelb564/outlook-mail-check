@@ -24,11 +24,15 @@
       .quiet { margin: 0 0 4px; }
       .status-error { color: var(--high); }
       .vt-link { font-size: 13px; }
+      #advanced { margin-top: 16px; font-size: 13px; color: var(--muted); }
+      #advanced label { display: block; margin: 8px 0; }
+      #advanced input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; }
       .limit { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
     </style>
   </head>
   <body>
     <main id="app"><p class="status">Loading…</p></main>
+    <aside id="advanced"></aside>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

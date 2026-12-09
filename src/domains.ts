@@ -1,4 +1,4 @@
-import { getDomain } from 'tldts';
+import { getDomain, parse } from 'tldts';
 
 /**
  * The registrable domain of a host or an email address
@@ -31,4 +31,16 @@ export function unwrapSafeLink(url: string): string {
     // Not a parseable URL; leave it for the caller to handle.
   }
   return url;
+}
+
+/**
+ * The registrable domain named in a piece of visible text, or null. Only
+ * real internet domain endings count, so "Invoice.pdf" or "v2.0" in link
+ * text is not mistaken for a website.
+ */
+export function domainShownInText(text: string): string | null {
+  const match = /^(?:https?:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/:?#]|$)/i.exec(text.trim());
+  if (!match) return null;
+  const parsed = parse(match[1].toLowerCase());
+  return parsed.isIcann && parsed.domain ? parsed.domain : null;
 }
