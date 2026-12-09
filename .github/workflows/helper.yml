@@ -68,4 +68,6 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME out/MailCheckHelper.exe --title "Mail Check helper $($env:GITHUB_REF_NAME -replace 'helper-v','')" --notes "Optional Windows helper for the Mail Check Outlook add-in: Microsoft Defender scan, VirusTotal lookups, and opening attachments in Windows Sandbox. See the README for setup."
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace 'helper-v', ''
+          gh release create $env:GITHUB_REF_NAME out/MailCheckHelper.exe --title "Mail Check helper $version" --notes "Optional Windows helper for the Mail Check Outlook add-in. Adds a Microsoft Defender scan, VirusTotal lookups, and opening attachments in Windows Sandbox. See the README for setup."
