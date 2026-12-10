@@ -26,6 +26,11 @@ public sealed class FakeSandbox : ISandboxLauncher
     public void Launch(string wsbPath) => Launched.Add(wsbPath);
 }
 
+public sealed class FakeViewer : IOfficeViewer
+{
+    public string? Folder { get; set; }
+}
+
 public sealed class FakeSecrets : ISecretStore
 {
     public string? Key { get; set; }

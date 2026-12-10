@@ -276,3 +276,36 @@ Decisions taken by the builder, replacing what is written above:
 - **VirusTotal thresholds:** three or more scanners is High risk, one or two
   is Suspicious.
 
+
+## Helper 0.2: document viewer and sandbox log
+
+- **Document viewer.** Word was ruled out for the sandbox: Windows Sandbox starts
+  blank every time, installing Office takes minutes per file and wants a
+  Microsoft sign-in inside the box. LibreOffice is used instead, purely to view.
+  The helper uses an installed copy if there is one, otherwise fetches the
+  newest stable MSI from documentfoundation.org on request, accepts it only
+  with a valid signature from The Document Foundation, and unpacks it with
+  `msiexec /a` (nothing installed into Windows). The folder is mapped read-only
+  into the sandbox only when an office document is opened. Documents open with
+  `--view`, with `MacroSecurityLevel` 3 and `DisableMacrosExecution` written
+  into a fresh LibreOffice profile first.
+- **Start script.** The sandbox now starts a fixed PowerShell script
+  (`sandbox-start.ps1`, the same for every file) instead of a one-line command.
+  Only the fingerprint, the sanitised name and the mode are passed, and the
+  script validates all three.
+- **Activity log.** The script records new processes (with parent and command
+  line), new program or script files under `C:\Users` and `C:\ProgramData`,
+  new autostart entries and DNS lookups, and writes them every three seconds
+  to one writable mapped folder. This is the only writable share. The helper
+  reads only `activity.json`, at most 512 KB, never follows a link, never runs
+  anything from the folder, empties it before every launch, and treats every
+  string in it as untrusted text.
+- **What is reported.** High: a program started by the browser or viewer that
+  is not part of it. Suspicious: a program running from a user folder, a new
+  program or script file outside the places Windows and the viewers write to,
+  a new autostart entry, and site lookups other than Windows' own. The lists
+  of ordinary folders and sites are first guesses and have not yet been
+  calibrated against a real Windows Sandbox.
+- **Not done.** No attempt is made to make a file run (no macros, no starting
+  programs). That would need a full virtual machine with Office and was left
+  out to keep setup small.

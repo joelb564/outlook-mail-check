@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <EmbeddedResource Include="sandbox-start.ps1" LogicalName="sandbox-start.ps1" />
   </ItemGroup>
 </Project>

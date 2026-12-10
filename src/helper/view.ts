@@ -1,5 +1,5 @@
 import type { Verdict } from '../types';
-import type { Health, OpenOutcome } from './client';
+import type { ActivityReading, Health, OpenOutcome } from './client';
 import type { DefenderResult, LookupResult } from './protocol';
 
 export const HELPER_DOWNLOAD_URL = 'https://github.com/joelb564/outlook-mail-check/releases/latest';
@@ -11,6 +11,8 @@ export interface FileRow {
   /** Null while the scan is running. */
   defender: DefenderResult | null;
   opened: OpenOutcome | null;
+  /** The latest reading of the sandbox's log, once the file has been opened there. */
+  activity?: ActivityReading | null;
 }
 export type HelperState =
   | { phase: 'connecting' }
@@ -39,12 +41,57 @@ const DEFENDER_TEXT: Record<DefenderResult['status'], string> = {
 };
 
 const OPEN_TEXT: Record<OpenOutcome, string> = {
-  started: 'Windows Sandbox is starting. It takes 10 to 20 seconds. The file opens inside it, with no internet and no access to this PC.',
+  started: 'Windows Sandbox is starting. It takes 10 to 20 seconds. The file opens inside it, with no internet and no access to this PC. What happens in there is logged and shown here.',
   'already-open': 'Close the sandbox that is already open, then try again. Windows allows one at a time.',
   'not-enabled': 'Windows Sandbox is not turned on.',
   missing: 'The helper no longer has this file. Run the scan again.',
   error: 'The helper could not start Windows Sandbox.',
 };
+
+/** Kept in step with the helper's own lists (Sandbox.cs). */
+const BROWSER_TYPES = new Set(['pdf', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'txt', 'htm', 'html']);
+const DOCUMENT_TYPES = new Set([
+  'doc', 'docx', 'docm', 'dot', 'dotx', 'dotm', 'rtf', 'odt', 'xls', 'xlsx', 'xlsm', 'xlsb', 'xlt', 'xltx', 'xltm', 'ods', 'csv',
+  'ppt', 'pptx', 'pptm', 'pps', 'ppsx', 'ppsm', 'pot', 'potx', 'potm', 'odp',
+]);
+
+/** What "Open safely" will do with this file, when that is not simply "show it". */
+function openNote(name: string, health: Health): string {
+  const type = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
+  if (BROWSER_TYPES.has(type)) return '';
+  if (DOCUMENT_TYPES.has(type)) {
+    return health.viewer
+      ? ''
+      : 'Office documents are only shown in their folder until a document viewer is added. Right-click the helper’s shield icon and choose "Add document viewer".';
+  }
+  return 'This type of file is shown in its folder inside the sandbox and not started.';
+}
+
+function duration(seconds: number): string {
+  if (seconds < 90) return `${seconds} seconds`;
+  return `${Math.floor(seconds / 60)} minutes`;
+}
+
+function activityNodes(activity: ActivityReading): HTMLElement[] {
+  if (activity.status === 'unavailable') {
+    return [el('p', 'The sandbox did not send back a log, so nothing can be said about what happened while the file was open.', 'quiet')];
+  }
+  if (activity.status === 'starting') return [];
+  if (activity.findings.length > 0) {
+    const list = el('ul');
+    for (const seen of activity.findings) list.append(el('li', seen.text, seen.severity === 'high' ? 'bad' : 'warn'));
+    return [el('p', 'Seen in the sandbox:', 'bad'), list];
+  }
+  return [
+    el(
+      'p',
+      activity.status === 'watching'
+        ? `Watching what happens in the sandbox. Nothing unusual so far (${duration(activity.seconds)}).`
+        : `Nothing unusual was recorded while the file was open (${duration(activity.seconds)}). That does not prove the file is harmless.`,
+      'quiet',
+    ),
+  ];
+}
 
 function lookupText(lookup: LookupResult): string {
   if (lookup.status === 'found') {
@@ -112,8 +159,12 @@ export function renderHelper(root: HTMLElement, state: HelperState, actions: Hel
         actions.openSafely(sha256, file.name);
       });
       box.append(button, warning);
+      const note = openNote(file.name, state.health);
+      if (note) box.append(el('p', note, 'quiet'));
     }
-    if (file.opened) box.append(el('p', OPEN_TEXT[file.opened], file.opened === 'started' ? 'quiet' : 'bad'));
+    const logged = file.opened === 'started' && file.activity && file.activity.status !== 'starting' ? file.activity : null;
+    if (logged) box.append(...activityNodes(logged));
+    else if (file.opened) box.append(el('p', OPEN_TEXT[file.opened], file.opened === 'started' ? 'quiet' : 'bad'));
     root.append(box);
   }
 

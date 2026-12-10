@@ -15,6 +15,8 @@ public sealed class ServerTests : IAsyncLifetime
     private readonly FakeDefender _defender = new();
     private readonly FakeSandbox _sandbox = new();
     private readonly FakeSecrets _secrets = new();
+    private readonly FakeViewer _viewer = new();
+    private readonly FakeClock _clock = new();
     private readonly FakeVirusTotalServer _virusTotal = new();
     private HelperServer _server = null!;
     private HttpClient _http = null!;
@@ -23,7 +25,7 @@ public sealed class ServerTests : IAsyncLifetime
     {
         var options = new HelperOptions { AllowedOrigin = Origin, Port = 0, DataFolder = _folder.Path, MaxFileBytes = 1024 };
         var lookups = new VirusTotalClient(new HttpClient(_virusTotal), _secrets, new FakeClock());
-        _server = new HelperServer(options, _defender, _sandbox, lookups);
+        _server = new HelperServer(options, _defender, _sandbox, lookups, _viewer, _clock);
         await _server.StartAsync();
         _http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_server.Port}") };
     }
@@ -173,7 +175,122 @@ public sealed class ServerTests : IAsyncLifetime
         Assert.Contains("<ClipboardRedirection>Disable</ClipboardRedirection>", wsb);
         Assert.Contains("<ReadOnly>true</ReadOnly>", wsb);
         var shared = Directory.GetFiles(Path.Combine(_folder.Path, "launch", "files"));
-        Assert.Equal([sha + ".quarantine"], shared.Select(Path.GetFileName));
+        Assert.Equal([sha + ".quarantine", "start.ps1"], shared.Select(Path.GetFileName).Order());
+        Assert.Equal(SandboxConfig.StartScript, await File.ReadAllTextAsync(Path.Combine(_folder.Path, "launch", "files", "start.ps1")));
+        Assert.Contains("-Name Invoice_March.pdf -Mode browser", wsb);
+    }
+
+    private string LogFile => Path.Combine(_folder.Path, "launch", "log", "activity.json");
+
+    private async Task<(HttpStatusCode Code, JsonElement Body)> Activity(string sha)
+    {
+        var response = await _http.SendAsync(Request(HttpMethod.Get, $"/activity?sha256={sha}"));
+        return (response.StatusCode, response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<JsonElement>() : default);
+    }
+
+    private const string SuspiciousLog = """{"version":1,"seconds":42,"processes":[],"files":["C:\\Users\\u\\Desktop\\drop.exe"],"autostarts":[],"dns":[]}""";
+
+    [Fact]
+    public async Task Open_safely_uses_the_document_viewer_for_office_files_when_one_is_there()
+    {
+        _viewer.Folder = @"C:\viewer";
+        var sha = await Scan([1, 2, 3]);
+        await _http.SendAsync(Request(HttpMethod.Post, $"/open-safely?sha256={sha}&name=report.docx"));
+        var wsb = await File.ReadAllTextAsync(Assert.Single(_sandbox.Launched));
+        Assert.Contains(@"<HostFolder>C:\viewer</HostFolder>", wsb);
+        Assert.Contains("-Mode office", wsb);
+    }
+
+    [Fact]
+    public async Task Health_says_whether_a_document_viewer_is_there()
+    {
+        async Task<bool> Viewer() => (await (await _http.SendAsync(Request(HttpMethod.Get, "/health"))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("viewer").GetBoolean();
+        Assert.False(await Viewer());
+        _viewer.Folder = @"C:\viewer";
+        Assert.True(await Viewer());
+    }
+
+    [Fact]
+    public async Task Activity_is_only_given_for_the_file_that_was_opened()
+    {
+        var sha = await Scan([1, 2, 3]);
+        Assert.Equal(HttpStatusCode.NotFound, (await Activity(sha)).Code);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Activity("nonsense")).Code);
+        await _http.SendAsync(Request(HttpMethod.Post, $"/open-safely?sha256={sha}&name=a.pdf"));
+        Assert.Equal(HttpStatusCode.OK, (await Activity(sha)).Code);
+        Assert.Equal(HttpStatusCode.NotFound, (await Activity(new string('b', 64))).Code);
+    }
+
+    [Fact]
+    public async Task Activity_follows_the_sandbox_from_starting_to_finished()
+    {
+        var sha = await Scan([1, 2, 3]);
+        await _http.SendAsync(Request(HttpMethod.Post, $"/open-safely?sha256={sha}&name=a.pdf"));
+        Assert.Equal("starting", (await Activity(sha)).Body.GetProperty("status").GetString());
+
+        _sandbox.Running = true;
+        await File.WriteAllTextAsync(LogFile, SuspiciousLog);
+        var watching = (await Activity(sha)).Body;
+        Assert.Equal("watching", watching.GetProperty("status").GetString());
+        Assert.Equal(42, watching.GetProperty("seconds").GetInt32());
+        var finding = Assert.Single(watching.GetProperty("findings").EnumerateArray());
+        Assert.Equal("suspicious", finding.GetProperty("severity").GetString());
+        Assert.Contains("drop.exe", finding.GetProperty("text").GetString());
+
+        _sandbox.Running = false;
+        var finished = (await Activity(sha)).Body;
+        Assert.Equal("finished", finished.GetProperty("status").GetString());
+        Assert.Single(finished.GetProperty("findings").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Activity_keeps_the_last_good_reading_when_the_log_is_later_spoiled_or_removed()
+    {
+        var sha = await Scan([1, 2, 3]);
+        await _http.SendAsync(Request(HttpMethod.Post, $"/open-safely?sha256={sha}&name=a.pdf"));
+        _sandbox.Running = true;
+        await File.WriteAllTextAsync(LogFile, SuspiciousLog);
+        await Activity(sha);
+        await File.WriteAllTextAsync(LogFile, "garbage");
+        Assert.Single((await Activity(sha)).Body.GetProperty("findings").EnumerateArray());
+        File.Delete(LogFile);
+        _sandbox.Running = false;
+        var finished = (await Activity(sha)).Body;
+        Assert.Equal("finished", finished.GetProperty("status").GetString());
+        Assert.Single(finished.GetProperty("findings").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Activity_says_so_when_no_log_ever_arrives()
+    {
+        var sha = await Scan([1, 2, 3]);
+        await _http.SendAsync(Request(HttpMethod.Post, $"/open-safely?sha256={sha}&name=a.pdf"));
+        _clock.Now += TimeSpan.FromMinutes(5);
+        Assert.Equal("unavailable", (await Activity(sha)).Body.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Activity_ignores_a_log_that_is_too_big()
+    {
+        var sha = await Scan([1, 2, 3]);
+        await _http.SendAsync(Request(HttpMethod.Post, $"/open-safely?sha256={sha}&name=a.pdf"));
+        _sandbox.Running = true;
+        await File.WriteAllTextAsync(LogFile, SuspiciousLog + new string(' ', 600_000));
+        Assert.Empty((await Activity(sha)).Body.GetProperty("findings").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Opening_another_file_clears_out_what_the_last_sandbox_left_in_the_log_folder()
+    {
+        var sha = await Scan([1, 2, 3]);
+        await _http.SendAsync(Request(HttpMethod.Post, $"/open-safely?sha256={sha}&name=a.pdf"));
+        var logFolder = Path.GetDirectoryName(LogFile)!;
+        Directory.CreateDirectory(Path.Combine(logFolder, "sub"));
+        await File.WriteAllTextAsync(Path.Combine(logFolder, "sub", "left.exe"), "x");
+        await File.WriteAllTextAsync(LogFile, SuspiciousLog);
+        await _http.SendAsync(Request(HttpMethod.Post, $"/open-safely?sha256={sha}&name=a.pdf"));
+        Assert.Empty(Directory.GetFileSystemEntries(logFolder));
+        Assert.Empty((await Activity(sha)).Body.GetProperty("findings").EnumerateArray());
     }
 
     [Theory]
@@ -237,7 +354,7 @@ public sealed class ServerTests : IAsyncLifetime
         var sha = await Scan([9, 9, 9]);
         await _server.DisposeAsync();
         var options = new HelperOptions { AllowedOrigin = Origin, Port = 0, DataFolder = _folder.Path };
-        _server = new HelperServer(options, _defender, _sandbox, new VirusTotalClient(new HttpClient(_virusTotal), _secrets, new FakeClock()));
+        _server = new HelperServer(options, _defender, _sandbox, new VirusTotalClient(new HttpClient(_virusTotal), _secrets, new FakeClock()), new FakeViewer());
         await _server.StartAsync();
         Assert.False(File.Exists(Path.Combine(_folder.Path, "quarantine", sha + ".quarantine")));
     }

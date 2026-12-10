@@ -3,6 +3,7 @@ import { HELPER_URL, HelperClient } from '../src/helper/client';
 import { mergeHelperResults } from '../src/helper/findings';
 import { Assembler, fromBase64, toBase64, toChunks, type HelperPayload, type HelperResults } from '../src/helper/protocol';
 import { renderHelper, type HelperState } from '../src/helper/view';
+import { watchActivity } from '../src/helper/watch';
 import type { Report } from '../src/types';
 
 const payload = (size = 10): HelperPayload => ({
@@ -126,11 +127,73 @@ describe('mergeHelperResults', () => {
       { subject: 'a.pdf', reason: 'The VirusTotal lookup failed.' },
     ]);
   });
+  it('adds what was seen in the sandbox and raises the verdict', () => {
+    const merged = mergeHelperResults(report(), results({ activity: [{ name: 'a.pdf', findings: [{ severity: 'high', text: 'The viewer started another program: cmd.exe' }, { severity: 'suspicious', text: 'A new program or script file appeared: C:\\x.exe' }] }] }));
+    expect(merged.findings).toEqual([
+      { id: 'sandbox-activity', severity: 'high', area: 'attachment', subject: 'a.pdf', reason: 'In the sandbox: The viewer started another program: cmd.exe' },
+      { id: 'sandbox-activity', severity: 'suspicious', area: 'attachment', subject: 'a.pdf', reason: 'In the sandbox: A new program or script file appeared: C:\\x.exe' },
+    ]);
+    expect(merged.verdict).toBe('high-risk');
+    expect(mergeHelperResults(merged, results({ activity: [] })).findings).toEqual([]);
+  });
   it('does not add the same result twice when the helper is used again', () => {
     const r = results({ files: [{ name: 'a.pdf', sha256: 'ab'.repeat(32), defender: { status: 'threat', threat: null } }] });
     const twice = mergeHelperResults(mergeHelperResults(report(), r), r);
     expect(twice.findings).toHaveLength(1);
     expect(twice.findings[0].reason).toBe('Microsoft Defender identifies this file as a threat.');
+  });
+});
+
+describe('reading what happened in the sandbox', () => {
+  const sha = 'ab'.repeat(32);
+  it('asks the helper about one file by its fingerprint', async () => {
+    const fetchFn = vi.fn(async () => json({ status: 'watching', seconds: 12, findings: [{ severity: 'high', text: 'The viewer started another program: cmd.exe' }] }));
+    const reading = await new HelperClient(fetchFn).activity(sha);
+    expect(fetchFn).toHaveBeenCalledWith(`http://127.0.0.1:47613/activity?sha256=${sha}`, expect.objectContaining({ targetAddressSpace: 'loopback' }));
+    expect(reading).toEqual({ status: 'watching', seconds: 12, findings: [{ severity: 'high', text: 'The viewer started another program: cmd.exe' }] });
+  });
+  it('gives nothing when the helper has no log for that file or answers oddly', async () => {
+    expect(await new HelperClient(async () => new Response('', { status: 404 })).activity(sha)).toBeNull();
+    expect(await new HelperClient(async () => json({ status: 'dancing', findings: [] })).activity(sha)).toBeNull();
+    expect(await new HelperClient(async () => json({ status: 'watching', findings: 'no' })).activity(sha)).toBeNull();
+    expect(await new HelperClient(async () => { throw new TypeError('Failed to fetch'); }).activity(sha)).toBeNull();
+  });
+  it('drops findings that are not in the expected form and treats an unknown severity as suspicious', async () => {
+    const reading = await new HelperClient(async () => json({ status: 'finished', seconds: 'x', findings: [{ severity: 'catastrophic', text: 'a' }, { text: 5 }, null] })).activity(sha);
+    expect(reading).toEqual({ status: 'finished', seconds: 0, findings: [{ severity: 'suspicious', text: 'a' }] });
+  });
+
+  const reading = (status: 'starting' | 'watching' | 'finished' | 'unavailable') => ({ status, seconds: 1, findings: [] });
+  const watch = async (answers: (ReturnType<typeof reading> | null)[]) => {
+    const seen: string[] = [];
+    let asked = 0;
+    const client = { activity: async () => answers[Math.min(asked++, answers.length - 1)] };
+    await watchActivity(client, sha, (r) => seen.push(r.status), async () => {}).done;
+    return { seen, asked };
+  };
+  it('keeps asking until the sandbox has been closed', async () => {
+    const { seen } = await watch([reading('starting'), reading('watching'), reading('watching'), reading('finished'), reading('finished')]);
+    expect(seen).toEqual(['starting', 'watching', 'watching', 'finished']);
+  });
+  it('stops when no log is coming', async () => {
+    expect((await watch([reading('starting'), reading('unavailable'), reading('watching')])).seen).toEqual(['starting', 'unavailable']);
+  });
+  it('gives up after the helper stops answering several times in a row, but not after one miss', async () => {
+    expect((await watch([reading('watching'), null, reading('watching'), reading('finished')])).seen).toEqual(['watching', 'watching', 'finished']);
+    const silent = await watch([reading('watching'), null]);
+    expect(silent.seen).toEqual(['watching']);
+    expect(silent.asked).toBe(6);
+  });
+  it('stops when told to', async () => {
+    const seen: string[] = [];
+    let release = () => {};
+    const watching = watchActivity({ activity: async () => reading('watching') }, sha, (r) => seen.push(r.status), () => new Promise<void>((resolve) => { release = resolve; }));
+    await Promise.resolve();
+    await Promise.resolve();
+    watching.stop();
+    release();
+    await watching.done;
+    expect(seen).toEqual(['watching']);
   });
 });
 
@@ -195,5 +258,38 @@ describe('renderHelper', () => {
     const file = { name: 'a.pdf', sha256: 'ab'.repeat(32), defender: { status: 'clean' as const, threat: null } };
     expect(draw(ready({ files: [{ ...file, opened: 'started' }] })).root.textContent).toContain('Windows Sandbox is starting');
     expect(draw(ready({ files: [{ ...file, opened: 'already-open' }] })).root.textContent).toContain('Close the sandbox that is already open');
+  });
+
+  const opened = (activity: NonNullable<Extract<HelperState, { phase: 'ready' }>['files'][number]['activity']>, name = 'a.pdf') =>
+    draw(ready({ files: [{ name, sha256: 'ab'.repeat(32), defender: { status: 'clean', threat: null }, opened: 'started', activity }] })).root;
+  it('says it is watching while the sandbox is open', () => {
+    const root = opened({ status: 'watching', seconds: 45, findings: [] });
+    expect(root.textContent).toContain('Watching what happens in the sandbox. Nothing unusual so far (45 seconds).');
+    expect(root.textContent).not.toContain('Windows Sandbox is starting');
+  });
+  it('lists what was seen in the sandbox, as text', () => {
+    const root = opened({ status: 'watching', seconds: 130, findings: [{ severity: 'high', text: 'The viewer started another program: <b>cmd.exe</b>' }] });
+    expect(root.textContent).toContain('Seen in the sandbox:');
+    expect(root.querySelector('b')).toBeNull();
+    expect(root.querySelector('li.bad')?.textContent).toBe('The viewer started another program: <b>cmd.exe</b>');
+  });
+  it('never calls a quiet run safe', () => {
+    const root = opened({ status: 'finished', seconds: 150, findings: [] });
+    expect(root.textContent).toContain('Nothing unusual was recorded while the file was open (2 minutes).');
+    expect(root.textContent).toContain('does not prove the file is harmless');
+    expect(root.textContent).not.toMatch(/\b(safe|clean)\b/i);
+  });
+  it('says so when the sandbox sent no log', () => {
+    expect(opened({ status: 'unavailable', seconds: 0, findings: [] }).textContent).toContain('The sandbox did not send back a log');
+  });
+  it('says how to get office documents shown when there is no document viewer', () => {
+    const file = { name: 'report.docx', sha256: 'ab'.repeat(32), defender: { status: 'clean' as const, threat: null }, opened: null };
+    expect(draw(ready({ files: [file], health: { ...health, viewer: false } })).root.textContent).toContain('Add document viewer');
+    expect(draw(ready({ files: [file], health: { ...health, viewer: true } })).root.textContent).not.toContain('Add document viewer');
+    expect(draw(ready({ health: { ...health, viewer: false } })).root.textContent).not.toContain('Add document viewer');
+  });
+  it('says a program or script is only shown in its folder, not started', () => {
+    const file = { name: 'setup.exe', sha256: 'ab'.repeat(32), defender: { status: 'clean' as const, threat: null }, opened: null };
+    expect(draw(ready({ files: [file] })).root.textContent).toContain('shown in its folder inside the sandbox and not started');
   });
 });

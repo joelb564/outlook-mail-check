@@ -25,6 +25,8 @@ export interface HelperResults {
   files: { name: string; sha256: string; defender: DefenderResult }[];
   lookupsConfigured: boolean;
   lookups: LookupResult[];
+  /** What was seen while a file was open in the sandbox. */
+  activity?: { name: string; findings: { severity: 'high' | 'suspicious'; text: string }[] }[];
 }
 
 export function toBase64(bytes: Uint8Array): string {

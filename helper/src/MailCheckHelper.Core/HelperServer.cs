@@ -16,22 +16,36 @@ public sealed record LookupRequest(string[]? Hashes, string[]? Domains);
 /// The local web service the add-in talks to. It listens on this PC only
 /// (127.0.0.1) and answers only the add-in's own website.
 /// </summary>
-public sealed partial class HelperServer(HelperOptions options, IDefenderScanner defender, ISandboxLauncher sandbox, VirusTotalClient lookups) : IAsyncDisposable
+public sealed partial class HelperServer(HelperOptions options, IDefenderScanner defender, ISandboxLauncher sandbox, VirusTotalClient lookups, IOfficeViewer viewer, IClock? clock = null) : IAsyncDisposable
 {
     private static readonly TimeSpan KeepFilesFor = TimeSpan.FromHours(1);
+    /// <summary>How long a sandbox may take to start and write its first log before the log is given up on.</summary>
+    private static readonly TimeSpan LogDueWithin = TimeSpan.FromMinutes(3);
+    private readonly IClock _clock = clock ?? new SystemClock();
+    private readonly object _watchLock = new();
     private WebApplication? _app;
     private Timer? _cleanup;
+    /// <summary>The file the last sandbox was opened for, and the last good reading of its log.</summary>
+    private string? _watchedSha;
+    private DateTimeOffset _watchedSince;
+    private ActivitySummary? _lastReading;
 
     private string QuarantineFolder => Path.Combine(options.DataFolder, "quarantine");
     private string LaunchFolder => Path.Combine(options.DataFolder, "launch");
     private string LaunchFiles => Path.Combine(LaunchFolder, "files");
+    /// <summary>The one folder a sandbox may write to. Nothing in it is ever run, and only its log file is read.</summary>
+    private string LaunchLog => Path.Combine(LaunchFolder, "log");
 
     public int Port { get; private set; }
 
     public async Task StartAsync()
     {
         Empty(QuarantineFolder);
-        if (!sandbox.Running) Empty(LaunchFiles);
+        if (!sandbox.Running)
+        {
+            Empty(LaunchFiles);
+            EmptyDeep(LaunchLog);
+        }
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders(); // keeps no history
@@ -47,11 +61,13 @@ public sealed partial class HelperServer(HelperOptions options, IDefenderScanner
             defender = defender.Available,
             sandbox = !sandbox.Available ? "not-enabled" : sandbox.Running ? "running" : "ready",
             virusTotal = lookups.Configured,
+            viewer = viewer.Folder is not null,
         }));
         app.MapPost("/scan", ScanAsync);
         app.MapPost("/lookup", async (LookupRequest request, CancellationToken ct) =>
             Results.Json(await lookups.LookupAsync(request.Hashes ?? [], request.Domains ?? [], ct)));
         app.MapPost("/open-safely", OpenSafely);
+        app.MapGet("/activity", ReadActivity);
 
         await app.StartAsync();
         _app = app;
@@ -132,11 +148,59 @@ public sealed partial class HelperServer(HelperOptions options, IDefenderScanner
         if (sandbox.Running) return Results.StatusCode(StatusCodes.Status409Conflict);
 
         Empty(LaunchFiles);
+        EmptyDeep(LaunchLog);
         File.Copy(source, Path.Combine(LaunchFiles, sha256 + ".quarantine"), overwrite: true);
+        File.WriteAllText(Path.Combine(LaunchFiles, SandboxConfig.ScriptName), SandboxConfig.StartScript);
         var wsb = Path.Combine(LaunchFolder, "open.wsb");
-        File.WriteAllText(wsb, SandboxConfig.Build(LaunchFiles, sha256, name ?? ""));
+        File.WriteAllText(wsb, SandboxConfig.Build(LaunchFiles, LaunchLog, sha256, name ?? "", viewer.Folder));
+        lock (_watchLock)
+        {
+            _watchedSha = sha256;
+            _watchedSince = _clock.UtcNow;
+            _lastReading = null;
+        }
         sandbox.Launch(wsb);
         return Results.Json(new { started = true });
+    }
+
+    /// <summary>
+    /// What the sandbox has logged so far for the file it was opened for.
+    /// "starting": no log yet. "watching": the sandbox is open. "finished": it has been closed.
+    /// "unavailable": no log ever arrived.
+    /// </summary>
+    private IResult ReadActivity(string? sha256)
+    {
+        if (sha256 is null || !Sha256().IsMatch(sha256)) return Results.StatusCode(StatusCodes.Status400BadRequest);
+        lock (_watchLock)
+        {
+            if (sha256 != _watchedSha) return Results.StatusCode(StatusCodes.Status404NotFound);
+            var running = sandbox.Running;
+            TakeReading();
+            var status = _lastReading is null
+                ? (_clock.UtcNow - _watchedSince < LogDueWithin ? "starting" : "unavailable")
+                : running ? "watching" : "finished";
+            return Results.Json(new
+            {
+                status,
+                seconds = _lastReading?.Seconds ?? 0,
+                findings = (_lastReading?.Findings ?? []).Select(f => new { severity = f.Severity, text = f.Text }),
+            });
+        }
+    }
+
+    /// <summary>Reads the log if there is a usable one. A missing, oversized or garbled log leaves the last good reading in place.</summary>
+    private void TakeReading()
+    {
+        try
+        {
+            var log = new FileInfo(Path.Combine(LaunchLog, "activity.json"));
+            if (!log.Exists || log.Length > Activity.MaxLogBytes || log.Attributes.HasFlag(FileAttributes.ReparsePoint)) return;
+            if (Activity.Summarise(File.ReadAllText(log.FullName)) is { } reading) _lastReading = reading;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The sandbox was writing it at that moment. The next reading gets it.
+        }
     }
 
     private string QuarantinePath(string sha256) => Path.Combine(QuarantineFolder, sha256 + ".quarantine");
@@ -145,7 +209,12 @@ public sealed partial class HelperServer(HelperOptions options, IDefenderScanner
     {
         try
         {
-            if (!sandbox.Running) Empty(LaunchFiles);
+            if (!sandbox.Running)
+            {
+                lock (_watchLock) TakeReading();
+                Empty(LaunchFiles);
+                EmptyDeep(LaunchLog);
+            }
             if (!Directory.Exists(QuarantineFolder)) return;
             foreach (var file in Directory.GetFiles(QuarantineFolder))
             {
@@ -164,6 +233,21 @@ public sealed partial class HelperServer(HelperOptions options, IDefenderScanner
         foreach (var file in Directory.GetFiles(folder))
         {
             try { File.Delete(file); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>Removes everything in a folder a sandbox could write to, whatever it left there.</summary>
+    private static void EmptyDeep(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        foreach (var entry in Directory.GetFileSystemEntries(folder))
+        {
+            try
+            {
+                if (File.GetAttributes(entry).HasFlag(FileAttributes.Directory)) Directory.Delete(entry, recursive: true);
+                else File.Delete(entry);
+            }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
     }

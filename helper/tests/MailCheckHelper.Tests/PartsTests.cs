@@ -7,13 +7,17 @@ namespace MailCheckHelper.Tests;
 
 public sealed class SandboxConfigTests
 {
-    private static string Command(string name) =>
-        XDocument.Parse(SandboxConfig.Build(@"C:\data\launch\files", new string('a', 64), name)).Descendants("Command").Single().Value;
+    private static readonly string Sha = new('a', 64);
+
+    private static XDocument Config(string name, string? viewer = null) =>
+        XDocument.Parse(SandboxConfig.Build(@"C:\data\launch\files", @"C:\data\launch\log", Sha, name, viewer));
+
+    private static string Command(string name, string? viewer = null) => Config(name, viewer).Descendants("Command").Single().Value;
 
     [Fact]
     public void Locks_the_sandbox_down()
     {
-        var doc = XDocument.Parse(SandboxConfig.Build(@"C:\data\launch\files", new string('a', 64), "a.pdf"));
+        var doc = Config("a.pdf");
         string Value(string element) => doc.Descendants(element).Single().Value;
         Assert.Equal("Disable", Value("Networking"));
         Assert.Equal("Disable", Value("ClipboardRedirection"));
@@ -22,16 +26,36 @@ public sealed class SandboxConfigTests
         Assert.Equal("Disable", Value("VideoInput"));
         Assert.Equal("Disable", Value("VGpu"));
         Assert.Equal("Enable", Value("ProtectedClient"));
-        Assert.Equal(@"C:\data\launch\files", Value("HostFolder"));
-        Assert.Equal("true", Value("ReadOnly"));
-        Assert.Single(doc.Descendants("MappedFolder"));
     }
 
     [Fact]
-    public void Gives_the_file_its_name_back_only_inside_the_sandbox()
+    public void Shares_the_file_read_only_and_only_the_log_folder_for_writing()
     {
-        var command = Command("Invoice.pdf");
-        Assert.Contains($@"copy /y C:\MailCheck\{new string('a', 64)}.quarantine C:\Users\WDAGUtilityAccount\Desktop\Invoice.pdf", command);
+        var folders = Config("a.pdf").Descendants("MappedFolder")
+            .Select(f => (Host: f.Element("HostFolder")!.Value, Inside: f.Element("SandboxFolder")!.Value, ReadOnly: f.Element("ReadOnly")!.Value)).ToList();
+        Assert.Equal([(@"C:\data\launch\files", @"C:\MailCheck", "true"), (@"C:\data\launch\log", @"C:\MailCheckLog", "false")], folders);
+    }
+
+    [Fact]
+    public void Shares_the_document_viewer_read_only_when_a_document_needs_it()
+    {
+        var folders = Config("report.docx", @"C:\data\viewer").Descendants("MappedFolder").ToList();
+        Assert.Equal(3, folders.Count);
+        var viewer = folders.Single(f => f.Element("HostFolder")!.Value == @"C:\data\viewer");
+        Assert.Equal(@"C:\MailCheckViewer", viewer.Element("SandboxFolder")!.Value);
+        Assert.Equal("true", viewer.Element("ReadOnly")!.Value);
+    }
+
+    [Fact]
+    public void Does_not_share_the_viewer_for_files_that_do_not_need_it() =>
+        Assert.Equal(2, Config("a.pdf", @"C:\data\viewer").Descendants("MappedFolder").Count());
+
+    [Fact]
+    public void Starts_the_fixed_script_and_gives_the_file_its_name_back_only_inside_the_sandbox()
+    {
+        Assert.Equal(
+            $@"powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\MailCheck\start.ps1 -Sha {Sha} -Name Invoice.pdf -Mode browser",
+            Command("Invoice.pdf"));
     }
 
     [Theory]
@@ -39,38 +63,49 @@ public sealed class SandboxConfigTests
     [InlineData("photo.JPG")]
     [InlineData("page.html")]
     [InlineData("notes.txt")]
-    public void Opens_viewable_files_in_the_sandbox_browser(string name)
-    {
-        Assert.Contains("msedge", Command(name));
-    }
+    public void Opens_viewable_files_in_the_sandbox_browser(string name) => Assert.EndsWith("-Mode browser", Command(name, @"C:\data\viewer"));
+
+    [Theory]
+    [InlineData("report.docx")]
+    [InlineData("macro.docm")]
+    [InlineData("old.DOC")]
+    [InlineData("sheet.xlsx")]
+    [InlineData("sheet.xlsb")]
+    [InlineData("slides.pptx")]
+    [InlineData("letter.rtf")]
+    [InlineData("notes.odt")]
+    public void Opens_office_documents_in_the_document_viewer(string name) => Assert.EndsWith("-Mode office", Command(name, @"C:\data\viewer"));
+
+    [Theory]
+    [InlineData("report.docx")]
+    [InlineData("sheet.xlsx")]
+    public void Shows_the_folder_for_documents_when_no_viewer_has_been_added(string name) => Assert.EndsWith("-Mode folder", Command(name));
 
     [Theory]
     [InlineData("setup.exe")]
     [InlineData("run.js")]
     [InlineData("invoice.pdf.scr")]
-    [InlineData("macro.docm")]
     [InlineData("shortcut.lnk")]
     [InlineData("noextension")]
-    public void Never_starts_anything_else_and_shows_the_folder_instead(string name)
-    {
-        var command = Command(name);
-        Assert.DoesNotContain("msedge", command);
-        Assert.DoesNotContain("start ", command);
-        Assert.Contains("explorer.exe /select,", command);
-    }
+    public void Never_starts_anything_else_and_shows_the_folder_instead(string name) => Assert.EndsWith("-Mode folder", Command(name, @"C:\data\viewer"));
 
     [Theory]
     [InlineData("a&calc.exe \"x\".pdf", "a_calc.exe__x_.pdf")]
     [InlineData("..\\..\\Windows\\evil.pdf", "evil.pdf")]
     [InlineData("%COMSPEC% ^| x.pdf", "_COMSPEC_____x.pdf")]
     [InlineData("наклейка.pdf", "________.pdf")]
+    [InlineData("-Mode office.pdf", "-Mode_office.pdf")]
     [InlineData("", "attachment")]
     [InlineData("...", "attachment")]
     public void Strips_anything_from_the_name_that_a_command_line_could_act_on(string name, string expected)
     {
         Assert.Equal(expected, SandboxConfig.SafeName(name));
-        Assert.Matches(@"^[A-Za-z0-9 :\\/._,&-]+$", Command(name).Replace("cmd.exe /c \"", "").TrimEnd('"'));
+        Assert.Matches(@"^[A-Za-z0-9 :\\._-]+$", Command(name));
     }
+
+    [Fact]
+    public void A_name_that_starts_with_a_dash_cannot_pass_as_a_switch() =>
+        Assert.Contains("-Name _Seconds -Mode", Command("-Seconds"));
 
     [Fact]
     public void Keeps_a_very_long_name_short_but_keeps_its_ending()
@@ -78,6 +113,17 @@ public sealed class SandboxConfigTests
         var safe = SandboxConfig.SafeName(new string('a', 300) + ".pdf");
         Assert.True(safe.Length <= 80);
         Assert.EndsWith(".pdf", safe);
+    }
+
+    [Fact]
+    public void The_script_turns_macros_off_and_checks_what_it_is_given()
+    {
+        var script = SandboxConfig.StartScript;
+        Assert.Contains("DisableMacrosExecution", script);
+        Assert.Contains("ValidatePattern('^[0-9a-f]{64}$')", script);
+        Assert.Contains("ValidatePattern('^[A-Za-z0-9._-]{1,80}$')", script);
+        Assert.DoesNotContain("Invoke-Expression", script);
+        Assert.DoesNotContain("iex ", script);
     }
 }
 
@@ -119,6 +165,7 @@ public sealed class DefenderOutputTests
 
     private sealed class RecordingRunner(int exitCode, string output) : IProcessRunner
     {
+        public Task<int> RunRawAsync(string file, string arguments, CancellationToken ct) => Task.FromResult(exitCode);
         public string? File { get; private set; }
         public IReadOnlyList<string>? Arguments { get; private set; }
         public Task<(int ExitCode, string Output)> RunAsync(string file, IReadOnlyList<string> arguments, CancellationToken ct)

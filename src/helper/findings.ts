@@ -2,7 +2,7 @@ import type { Finding, NotChecked, Report } from '../types';
 import { verdict } from '../verdict';
 import type { HelperResults } from './protocol';
 
-const HELPER_IDS = new Set(['defender-threat', 'vt-file', 'vt-domain']);
+const HELPER_IDS = new Set(['defender-threat', 'vt-file', 'vt-domain', 'sandbox-activity']);
 const HELPER_NOTES = [
   'Microsoft Defender could not scan this file.',
   'Not looked up on VirusTotal (the free key allows 4 lookups a minute).',
@@ -45,6 +45,12 @@ export function mergeHelperResults(report: Report, results: HelperResults): Repo
         subject,
         reason: `${count} of ${lookup.engines} security scanners on VirusTotal ${count === 1 ? 'flags' : 'flag'} this ${isFile ? 'file' : 'site'}.`,
       });
+    }
+  }
+
+  for (const file of results.activity ?? []) {
+    for (const seen of file.findings) {
+      findings.push({ id: 'sandbox-activity', severity: seen.severity, area: 'attachment', subject: file.name, reason: `In the sandbox: ${seen.text}` });
     }
   }
   return { ...report, findings, notChecked, verdict: verdict(findings) };

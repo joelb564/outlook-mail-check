@@ -9,7 +9,21 @@ export interface Health {
   defender: boolean;
   sandbox: 'ready' | 'running' | 'not-enabled';
   virusTotal: boolean;
+  /** LibreOffice is there to show office documents. Missing from helpers older than 0.2. */
+  viewer?: boolean;
 }
+export interface ActivityFinding {
+  severity: 'high' | 'suspicious';
+  text: string;
+}
+/** What the sandbox has logged for the file it was opened for. */
+export interface ActivityReading {
+  status: 'starting' | 'watching' | 'finished' | 'unavailable';
+  /** How long the file has been open. */
+  seconds: number;
+  findings: ActivityFinding[];
+}
+const ACTIVITY_STATUSES = ['starting', 'watching', 'finished', 'unavailable'];
 export type OpenOutcome = 'started' | 'already-open' | 'not-enabled' | 'missing' | 'error';
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -56,6 +70,23 @@ export class HelperClient {
       // Reported as errors below.
     }
     return { configured: true, results: [...hashes.map((value) => failed('file', value)), ...domains.map((value) => failed('domain', value))] };
+  }
+
+  /** Null if the helper has no log for this file, does not answer, or answers in a form this page does not know. */
+  async activity(sha256: string): Promise<ActivityReading | null> {
+    try {
+      const response = await this.send(`/activity?sha256=${sha256}`);
+      if (!response.ok) return null;
+      const body = (await response.json()) as { status?: unknown; seconds?: unknown; findings?: unknown };
+      if (typeof body?.status !== 'string' || !ACTIVITY_STATUSES.includes(body.status) || !Array.isArray(body.findings)) return null;
+      const findings = (body.findings as unknown[]).flatMap((f): ActivityFinding[] => {
+        const item = f as { severity?: unknown; text?: unknown } | null;
+        return item && typeof item.text === 'string' ? [{ severity: item.severity === 'high' ? 'high' : 'suspicious', text: item.text }] : [];
+      });
+      return { status: body.status as ActivityReading['status'], seconds: typeof body.seconds === 'number' ? body.seconds : 0, findings };
+    } catch {
+      return null;
+    }
   }
 
   async openSafely(sha256: string, name: string): Promise<OpenOutcome> {

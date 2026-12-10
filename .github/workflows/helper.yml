@@ -59,6 +59,58 @@ jobs:
           try { Invoke-RestMethod "$base/open-safely?sha256=$($scan.sha256)&name=test.txt" -Method Post -Headers $origin | Out-Null; $open = 200 } catch { $open = $_.Exception.Response.StatusCode.value__ }
           "Open safely answered $open (501 is expected here: build machines have no Windows Sandbox)"
           Stop-Process -Id $helper.Id -Force
+      - name: Try the sandbox script on Windows
+        shell: pwsh
+        run: |
+          # The script normally runs inside Windows Sandbox. Here it runs on the build machine, with its folders pointed at temporary ones.
+          $work = Join-Path $env:RUNNER_TEMP 'mc-script'
+          $shared = Join-Path $work 'shared'; $log = Join-Path $work 'log'; $desktop = Join-Path $work 'desktop'
+          New-Item -ItemType Directory -Force $shared, $log, $desktop | Out-Null
+          $sha = 'a' * 64
+          Set-Content -Path (Join-Path $shared "$sha.quarantine") -Value 'hello'
+          $child = Join-Path $work 'child.cmd'
+          Set-Content -Path $child -Value 'powershell -NoProfile -Command "Set-Content -Path $env:TEMP\mailcheck-drop.cmd -Value hi; Resolve-DnsName mailcheck-test.example -ErrorAction SilentlyContinue; Start-Sleep 6"'
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File helper/src/MailCheckHelper.Core/sandbox-start.ps1 -Sha $sha -Name note.txt -Mode folder -Shared $shared -Log $log -Desktop $desktop -Seconds 25 -TestCommand $child
+          if (-not (Test-Path (Join-Path $desktop 'note.txt'))) { throw 'The file was not given its name back.' }
+          $logFile = Join-Path $log 'activity.json'
+          if (-not (Test-Path $logFile)) { throw 'No activity log was written.' }
+          $text = Get-Content -Raw $logFile
+          "Log: $text"
+          $activity = $text | ConvertFrom-Json
+          if (-not ($activity.processes | Where-Object { $_.name -eq 'powershell.exe' -and $_.command -like '*mailcheck-drop*' })) { throw 'The program that was started is not in the log.' }
+          if (-not ($activity.files | Where-Object { $_ -like '*mailcheck-drop.cmd' })) { throw 'The new script file is not in the log.' }
+          if ($activity.dns -contains 'mailcheck-test.example') { 'Site lookups are logged.' } else { 'NOTE: the site lookup was not logged on this machine.' }
+          $summary = Start-Process -FilePath out/MailCheckHelper.exe -ArgumentList '--summarise', "`"$logFile`"" -Wait -PassThru
+          "What the helper makes of it (exit $($summary.ExitCode)): $(Get-Content -Raw "$logFile.summary.json")"
+          if ($summary.ExitCode -ne 0) { throw 'The helper could not read the log.' }
+      - name: Try adding the document viewer on Windows
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:LOCALAPPDATA 'MailCheckHelper'
+          $install = Start-Process -FilePath out/MailCheckHelper.exe -ArgumentList '--install-viewer' -Wait -PassThru
+          Get-Content (Join-Path $data 'viewer-install.log') | Select-Object -Last 6
+          if ($install.ExitCode -ne 0) { throw 'The document viewer could not be added.' }
+          $viewer = Join-Path $data 'viewer'
+          if (-not (Test-Path (Join-Path $viewer 'program/soffice.exe'))) { throw 'The viewer is not where the helper looks for it.' }
+          "Size on disk: $([int]((Get-ChildItem $viewer -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB"
+          "Top level: $((Get-ChildItem $viewer).Name -join ', ')"
+          "Runtime files beside it: $((Get-ChildItem (Join-Path $viewer 'program') -Filter '*140*.dll').Name -join ', ')"
+
+          $work = Join-Path $env:RUNNER_TEMP 'mc-office'
+          $shared = Join-Path $work 'shared'; $log = Join-Path $work 'log'; $desktop = Join-Path $work 'desktop'
+          New-Item -ItemType Directory -Force $shared, $log, $desktop | Out-Null
+          $sha = 'b' * 64
+          Set-Content -Path (Join-Path $shared "$sha.quarantine") -Value '{\rtf1\ansi Hello from Mail Check}'
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File helper/src/MailCheckHelper.Core/sandbox-start.ps1 -Sha $sha -Name test.rtf -Mode office -Shared $shared -Log $log -Viewer $viewer -Desktop $desktop -Seconds 45
+          $logFile = Join-Path $log 'activity.json'
+          $text = Get-Content -Raw $logFile
+          "Log: $text"
+          $activity = $text | ConvertFrom-Json
+          $settings = Join-Path $env:APPDATA 'LibreOffice/4/user/registrymodifications.xcu'
+          if (-not (Select-String -Path $settings -Pattern 'DisableMacrosExecution' -Quiet)) { throw 'The macros-off setting is not in the viewer profile.' }
+          "Viewer settings after it ran: $((Select-String -Path $settings -Pattern 'MacroSecurityLevel|DisableMacrosExecution').Line -join ' ')"
+          if (-not ($activity.processes | Where-Object { $_.name -eq 'soffice.bin' })) { throw 'The document viewer did not start.' }
+          Get-Process soffice* -ErrorAction SilentlyContinue | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         with:
           name: MailCheckHelper
@@ -70,4 +122,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = $env:GITHUB_REF_NAME -replace 'helper-v', ''
-          gh release create $env:GITHUB_REF_NAME out/MailCheckHelper.exe --title "Mail Check helper $version" --notes "Optional Windows helper for the Mail Check Outlook add-in. Adds a Microsoft Defender scan, VirusTotal lookups, and opening attachments in Windows Sandbox. See the README for setup."
+          gh release create $env:GITHUB_REF_NAME out/MailCheckHelper.exe --title "Mail Check helper $version" --notes "Optional Windows helper for the Mail Check Outlook add-in. Adds a Microsoft Defender scan, VirusTotal lookups, and opening attachments in Windows Sandbox with a log of what happens there. See the README for setup."

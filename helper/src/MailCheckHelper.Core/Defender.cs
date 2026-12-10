@@ -14,6 +14,14 @@ public sealed class ProcessRunner : IProcessRunner
         await process.WaitForExitAsync(ct);
         return (process.ExitCode, output);
     }
+
+    public async Task<int> RunRawAsync(string file, string arguments, CancellationToken ct)
+    {
+        var start = new ProcessStartInfo(file, arguments) { UseShellExecute = false, CreateNoWindow = true };
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start " + file);
+        await process.WaitForExitAsync(ct);
+        return process.ExitCode;
+    }
 }
 
 /// <summary>Asks Microsoft Defender to scan one file, using the command-line scanner that ships with Windows.</summary>

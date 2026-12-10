@@ -6,8 +6,8 @@
     <title>Mail Check helper</title>
     <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
     <style>
-      :root { color-scheme: light dark; --high: #b3261e; --muted: #6b6b6b; --line: #d9d9d9; }
-      @media (prefers-color-scheme: dark) { :root { --high: #ff8a80; --muted: #a8a8a8; --line: #444; } }
+      :root { color-scheme: light dark; --high: #b3261e; --warn: #8a5a00; --muted: #6b6b6b; --line: #d9d9d9; }
+      @media (prefers-color-scheme: dark) { :root { --high: #ff8a80; --warn: #f0c060; --muted: #a8a8a8; --line: #444; } }
       body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 16px; overflow-wrap: anywhere; }
       h1 { font-size: 18px; margin: 0 0 12px; }
       h2 { font-size: 14px; margin: 0 0 4px; }
@@ -15,6 +15,7 @@
       .file { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 10px 0; }
       .quiet, .status { color: var(--muted); }
       .bad, .status-error { color: var(--high); }
+      .warn { color: var(--warn); }
       button { font: inherit; padding: 6px 12px; margin-top: 6px; border-radius: 4px; border: 1px solid var(--line); cursor: pointer; }
       ul, ol { margin: 4px 0; padding-left: 20px; }
       .limit { margin-top: 20px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }

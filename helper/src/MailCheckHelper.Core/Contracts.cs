@@ -3,7 +3,7 @@ namespace MailCheckHelper;
 public sealed record HelperOptions
 {
     public const int DefaultPort = 47613;
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     /// <summary>The only website allowed to talk to the helper: where the add-in is published.</summary>
     public string AllowedOrigin { get; init; } = "https://joelb564.github.io";
@@ -31,6 +31,12 @@ public interface ISandboxLauncher
     void Launch(string wsbPath);
 }
 
+public interface IOfficeViewer
+{
+    /// <summary>Folder holding LibreOffice ("program\soffice.exe" inside it), or null if there is none on this PC.</summary>
+    string? Folder { get; }
+}
+
 public interface ISecretStore
 {
     string? ReadVirusTotalKey();
@@ -49,4 +55,6 @@ public sealed class SystemClock : IClock
 public interface IProcessRunner
 {
     Task<(int ExitCode, string Output)> RunAsync(string file, IReadOnlyList<string> arguments, CancellationToken ct);
+    /// <summary>For the few Windows programs that read their command line in their own way. The caller does the quoting.</summary>
+    Task<int> RunRawAsync(string file, string arguments, CancellationToken ct);
 }
