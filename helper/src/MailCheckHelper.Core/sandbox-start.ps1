@@ -105,16 +105,30 @@ else {
 }
 
 function Save-Log {
-    $data = [ordered]@{
-        version    = 1
-        mode       = $Mode
-        seconds    = [int]((Get-Date) - $started).TotalSeconds
-        processes  = @($processes)
-        files      = @($files)
-        autostarts = @($autostarts)
-        dns        = @($sites)
+    $json = $null
+    $problem = ''
+    try {
+        $data = [ordered]@{
+            version    = 1
+            mode       = $Mode
+            seconds    = [int](((Get-Date) - $started).TotalSeconds)
+            processes  = @($processes)
+            files      = @($files)
+            autostarts = @($autostarts)
+            dns        = @($sites)
+            # Problems this script ran into, for working out why a log is thin.
+            notes      = @($Error | Select-Object -First 15 | ForEach-Object { Limit ([string]$_) 200 })
+        }
+        $json = $data | ConvertTo-Json -Depth 4 -Compress -ErrorAction Stop
     }
-    $json = $data | ConvertTo-Json -Depth 4 -Compress
+    catch {
+        $problem = [string]$_
+    }
+    if (-not $json) {
+        # Never leave an empty log: say what went wrong in a form the helper can still read.
+        $plain = ($problem -replace '[^A-Za-z0-9 .,:;()_-]', ' ')
+        $json = '{"version":1,"seconds":0,"processes":[],"files":[],"autostarts":[],"dns":[],"notes":["The log could not be written: ' + $plain + '"]}'
+    }
     $temporary = Join-Path $Log 'activity.tmp'
     [System.IO.File]::WriteAllText($temporary, $json, $utf8)
     Move-Item -LiteralPath $temporary -Destination (Join-Path $Log 'activity.json') -Force

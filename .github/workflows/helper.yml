@@ -70,6 +70,8 @@ jobs:
           Set-Content -Path (Join-Path $shared "$sha.quarantine") -Value 'hello'
           $child = Join-Path $work 'child.cmd'
           Set-Content -Path $child -Value 'powershell -NoProfile -Command "Set-Content -Path $env:TEMP\mailcheck-drop.cmd -Value hi; Resolve-DnsName mailcheck-test.example -ErrorAction SilentlyContinue; Start-Sleep 6"'
+          # Started as Windows itself would start it, not with this newer PowerShell's module folders.
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File helper/src/MailCheckHelper.Core/sandbox-start.ps1 -Sha $sha -Name note.txt -Mode folder -Shared $shared -Log $log -Desktop $desktop -Seconds 25 -TestCommand $child
           if (-not (Test-Path (Join-Path $desktop 'note.txt'))) { throw 'The file was not given its name back.' }
           $logFile = Join-Path $log 'activity.json'
@@ -101,6 +103,7 @@ jobs:
           New-Item -ItemType Directory -Force $shared, $log, $desktop | Out-Null
           $sha = 'b' * 64
           Set-Content -Path (Join-Path $shared "$sha.quarantine") -Value '{\rtf1\ansi Hello from Mail Check}'
+          $env:PSModulePath = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File helper/src/MailCheckHelper.Core/sandbox-start.ps1 -Sha $sha -Name test.rtf -Mode office -Shared $shared -Log $log -Viewer $viewer -Desktop $desktop -Seconds 45
           $logFile = Join-Path $log 'activity.json'
           $text = Get-Content -Raw $logFile
