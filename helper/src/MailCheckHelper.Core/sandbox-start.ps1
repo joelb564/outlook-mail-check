@@ -19,24 +19,24 @@ $programFile = '\.(exe|dll|scr|com|pif|cpl|sys|bat|cmd|ps1|vbs|vbe|js|jse|wsf|ws
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Get-Autostarts {
-    $found = New-Object 'System.Collections.Generic.List[string]'
+    $found = @()
     $keys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce',
             'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
     foreach ($key in $keys) {
         $item = Get-ItemProperty -Path $key
         if ($item) {
             foreach ($value in $item.PSObject.Properties) {
-                if ($value.Name -notlike 'PS*') { $found.Add("Run: $($value.Name) = $($value.Value)") }
+                if ($value.Name -notlike 'PS*') { $found += "Run: $($value.Name) = $($value.Value)" }
             }
         }
     }
     foreach ($folder in [Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('CommonStartup')) {
         if ($folder -and (Test-Path -LiteralPath $folder)) {
-            Get-ChildItem -LiteralPath $folder -File | ForEach-Object { $found.Add("Startup folder: $($_.Name)") }
+            Get-ChildItem -LiteralPath $folder -File | ForEach-Object { $found += "Startup folder: $($_.Name)" }
         }
     }
-    Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\Windows\*' } | ForEach-Object { $found.Add("Scheduled task: $($_.TaskPath)$($_.TaskName)") }
-    return ,$found
+    Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\Windows\*' } | ForEach-Object { $found += "Scheduled task: $($_.TaskPath)$($_.TaskName)" }
+    return $found
 }
 
 function Limit([string]$text, [int]$length) {
@@ -49,10 +49,11 @@ function Limit([string]$text, [int]$length) {
 $dnsLog = 'Microsoft-Windows-DNS-Client/Operational'
 & wevtutil.exe sl $dnsLog /e:true 2>$null | Out-Null
 
-$processes = New-Object 'System.Collections.Generic.List[object]'
-$files = New-Object 'System.Collections.Generic.List[string]'
-$autostarts = New-Object 'System.Collections.Generic.List[string]'
-$sites = New-Object 'System.Collections.Generic.List[string]'
+# Plain arrays of plain values: Windows PowerShell's JSON writer trips over anything richer.
+$processes = @()
+$files = @()
+$autostarts = @()
+$sites = @()
 
 $autostartsBefore = @{}
 foreach ($entry in (Get-Autostarts)) { $autostartsBefore[$entry] = $true }
@@ -108,16 +109,18 @@ function Save-Log {
     $json = $null
     $problem = ''
     try {
-        $data = [ordered]@{
+        # Problems this script ran into, for working out why a log is thin.
+        $notes = @()
+        foreach ($problemSeen in ($Error | Select-Object -First 15)) { $notes += [string](Limit ([string]$problemSeen) 200) }
+        $data = [pscustomobject]@{
             version    = 1
-            mode       = $Mode
+            mode       = [string]$Mode
             seconds    = [int](((Get-Date) - $started).TotalSeconds)
-            processes  = @($processes)
-            files      = @($files)
-            autostarts = @($autostarts)
-            dns        = @($sites)
-            # Problems this script ran into, for working out why a log is thin.
-            notes      = @($Error | Select-Object -First 15 | ForEach-Object { Limit ([string]$_) 200 })
+            processes  = [object[]]$processes
+            files      = [string[]]$files
+            autostarts = [string[]]$autostarts
+            dns        = [string[]]$sites
+            notes      = [string[]]$notes
         }
         $json = $data | ConvertTo-Json -Depth 4 -Compress -ErrorAction Stop
     }
@@ -145,13 +148,13 @@ while (((Get-Date) - $started).TotalSeconds -lt $Seconds) {
         if ($seenProcesses.ContainsKey($id) -or $id -eq $PID) { continue }
         $seenProcesses[$id] = $true
         if ($processes.Count -ge $maxEntries) { continue }
-        $processes.Add([ordered]@{
+        $processes += [pscustomobject]@{
             pid     = $id
             parent  = [int]$process.ParentProcessId
-            name    = Limit $process.Name 100
-            path    = Limit $process.ExecutablePath 300
-            command = Limit $process.CommandLine 500
-        })
+            name    = [string](Limit $process.Name 100)
+            path    = [string](Limit $process.ExecutablePath 300)
+            command = [string](Limit $process.CommandLine 500)
+        }
     }
 
     foreach ($fileEvent in (Get-Event)) {
@@ -159,7 +162,7 @@ while (((Get-Date) - $started).TotalSeconds -lt $Seconds) {
             $path = [string]$fileEvent.SourceEventArgs.FullPath
             if ($path -match $programFile -and $path -ne $target -and -not $seenFiles.ContainsKey($path)) {
                 $seenFiles[$path] = $true
-                if ($files.Count -lt $maxEntries) { $files.Add((Limit $path 300)) }
+                if ($files.Count -lt $maxEntries) { $files += [string](Limit $path 300) }
             }
             Remove-Event -EventIdentifier $fileEvent.EventIdentifier
         }
@@ -170,7 +173,7 @@ while (((Get-Date) - $started).TotalSeconds -lt $Seconds) {
     foreach ($entry in (Get-Autostarts)) {
         if (-not $autostartsBefore.ContainsKey($entry)) {
             $autostartsBefore[$entry] = $true
-            if ($autostarts.Count -lt $maxEntries) { $autostarts.Add((Limit $entry 300)) }
+            if ($autostarts.Count -lt $maxEntries) { $autostarts += [string](Limit $entry 300) }
         }
     }
 
@@ -179,7 +182,7 @@ while (((Get-Date) - $started).TotalSeconds -lt $Seconds) {
         $site = [string]$lookup.Properties[0].Value
         if ($site -and -not $seenSites.ContainsKey($site)) {
             $seenSites[$site] = $true
-            if ($sites.Count -lt $maxEntries) { $sites.Add((Limit $site 200)) }
+            if ($sites.Count -lt $maxEntries) { $sites += [string](Limit $site 200) }
         }
     }
 
