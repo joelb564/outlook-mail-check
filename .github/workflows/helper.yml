@@ -113,6 +113,9 @@ jobs:
           if (-not (Select-String -Path $settings -Pattern 'DisableMacrosExecution' -Quiet)) { throw 'The macros-off setting is not in the viewer profile.' }
           "Viewer settings after it ran: $((Select-String -Path $settings -Pattern 'MacroSecurityLevel|DisableMacrosExecution').Line -join ' ')"
           if (-not ($activity.processes | Where-Object { $_.name -eq 'soffice.bin' })) { throw 'The document viewer did not start.' }
+          if ($activity.dns | Where-Object { $_ -like '*libreoffice.org' }) { 'NOTE: the viewer still looked for updates.' } else { 'The viewer did not look for updates.' }
+          $summary = Start-Process -FilePath out/MailCheckHelper.exe -ArgumentList '--summarise', "`"$logFile`"" -Wait -PassThru
+          "What the helper makes of it: $(Get-Content -Raw "$logFile.summary.json")"
           Get-Process soffice* -ErrorAction SilentlyContinue | Stop-Process -Force
       - uses: actions/upload-artifact@v4
         with:

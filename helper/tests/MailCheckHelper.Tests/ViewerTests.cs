@@ -78,6 +78,7 @@ public sealed class ViewerTests
             {
                 Directory.CreateDirectory(Path.Combine(target, "program"));
                 File.WriteAllText(Path.Combine(target, "program", "soffice.exe"), "");
+                File.WriteAllText(Path.Combine(target, "LibreOffice.msi"), "a second copy of the installer");
                 Directory.CreateDirectory(Path.Combine(target, "System64"));
                 File.WriteAllText(Path.Combine(target, "System64", "vcruntime140.dll"), "runtime");
             }
@@ -98,6 +99,7 @@ public sealed class ViewerTests
         Assert.Equal(Path.Combine(data.Path, "viewer"), new OfficeViewer(data.Path, []).Folder);
         Assert.True(File.Exists(Path.Combine(data.Path, "viewer", "program", "vcruntime140.dll")), "runtime files the viewer needs are put beside it");
         Assert.False(Directory.Exists(Path.Combine(data.Path, "viewer-download")), "the download is removed afterwards");
+        Assert.Empty(Directory.GetFiles(Path.Combine(data.Path, "viewer"), "*.msi"));
     }
 
     [Fact]

@@ -23,6 +23,7 @@ function Get-Autostarts {
     $keys = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce',
             'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
     foreach ($key in $keys) {
+        if (-not (Test-Path -Path $key)) { continue }
         $item = Get-ItemProperty -Path $key
         if ($item) {
             foreach ($value in $item.PSObject.Properties) {
@@ -96,6 +97,8 @@ elseif ($Mode -eq 'office') {
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
 <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
 <item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="FirstRun" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Office.Jobs/Jobs/org.openoffice.Office.Jobs:Job['UpdateCheck']/Arguments"><prop oor:name="AutoCheckEnabled" oor:type="xs:boolean" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Office.Update/Update"><prop oor:name="Enabled" oor:op="fuse"><value>false</value></prop></item>
 </oor:items>
 '@
     [System.IO.File]::WriteAllText((Join-Path $profileFolder 'registrymodifications.xcu'), $settings, $utf8)
@@ -111,7 +114,7 @@ function Save-Log {
     try {
         # Problems this script ran into, for working out why a log is thin.
         $notes = @()
-        foreach ($problemSeen in ($Error | Select-Object -First 15)) { $notes += [string](Limit ([string]$problemSeen) 200) }
+        foreach ($problemSeen in ($Error | ForEach-Object { [string]$_ } | Select-Object -Unique -First 15)) { $notes += [string](Limit ([string]$problemSeen) 200) }
         $data = [pscustomobject]@{
             version    = 1
             mode       = [string]$Mode

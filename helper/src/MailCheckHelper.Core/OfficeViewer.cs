@@ -100,9 +100,13 @@ public sealed class ViewerInstaller(HttpClient http, IProcessRunner runner, stri
                 if (!File.Exists(beside)) File.Copy(runtime, beside);
             }
 
+            var viewerFolder = Path.GetDirectoryName(programFolder)!;
+            // Unpacking leaves a second copy of the installer behind.
+            foreach (var leftover in Directory.GetFiles(viewerFolder, "*.msi")) File.Delete(leftover);
+
             var final = OfficeViewer.FetchedFolder(dataFolder);
             Remove(final);
-            Directory.Move(Path.GetDirectoryName(programFolder)!, final);
+            Directory.Move(viewerFolder, final);
             await File.WriteAllTextAsync(Path.Combine(final, "mail-check-version.txt"), version, ct);
             progress?.Report($"LibreOffice {version} is ready.");
         }

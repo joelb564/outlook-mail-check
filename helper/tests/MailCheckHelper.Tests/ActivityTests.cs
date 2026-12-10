@@ -104,7 +104,7 @@ public sealed class ActivityTests
     [Fact]
     public void Lists_sites_it_tried_to_reach_without_windows_own()
     {
-        var summary = Activity.Summarise(Log(dns: "\"evil.example\",\"edge.microsoft.com\",\"www.msftconnecttest.com\",\"cdn.bad.test\",\"wpad\",\"EVIL.example\""))!;
+        var summary = Activity.Summarise(Log(dns: "\"evil.example\",\"edge.microsoft.com\",\"www.msftconnecttest.com\",\"cdn.bad.test\",\"wpad\",\"EVIL.example\",\"update.libreoffice.org\",\"x1.c.lencr.org\""))!;
         var finding = Assert.Single(summary.Findings);
         Assert.Equal("suspicious", finding.Severity);
         Assert.Equal("Tried to reach these sites (blocked: the sandbox has no internet): evil.example, cdn.bad.test", finding.Text);

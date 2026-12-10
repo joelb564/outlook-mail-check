@@ -28,12 +28,14 @@ public static class Activity
     [
         @"\AppData\Local\Microsoft\", @"\AppData\Local\Packages\", @"\AppData\Roaming\LibreOffice\", @"\ProgramData\Microsoft\",
     ];
-    /// <summary>Sites Windows and Edge look up by themselves.</summary>
+    /// <summary>Sites Windows, Edge and the document viewer look up by themselves, including certificate checks.</summary>
     private static readonly string[] OrdinarySites =
     [
         "microsoft.com", "windows.com", "windows.net", "windowsupdate.com", "msftconnecttest.com", "msftncsi.com", "live.com", "bing.com",
         "msn.com", "office.com", "office.net", "msedge.net", "azureedge.net", "azure.com", "skype.com", "digicert.com", "msftauth.net",
         "microsoftonline.com", "gvt1.com", "gvt2.com", "trafficmanager.net", "akamaized.net", "akadns.net", "edgekey.net", "edgesuite.net",
+        "libreoffice.org", "documentfoundation.org", "lencr.org", "letsencrypt.org", "pki.goog", "globalsign.com", "sectigo.com", "usertrust.com",
+        "comodoca.com", "amazontrust.com", "identrust.com", "verisign.com", "symcd.com", "entrust.net",
     ];
 
     private sealed record Started(int Pid, int Parent, string Name, string Path, string Command);
