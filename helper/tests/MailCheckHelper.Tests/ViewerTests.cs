@@ -108,6 +108,7 @@ public sealed class ViewerTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new ViewerInstaller(new HttpClient(new Site()), windows, data.Path).InstallAsync(null, CancellationToken.None));
         Assert.Contains("signature", error.Message);
+        Assert.Contains("NotSigned", error.Message);
         Assert.DoesNotContain(windows.Ran, r => r.StartsWith("msiexec"));
         Assert.Null(new OfficeViewer(data.Path, []).Folder);
         Assert.False(Directory.Exists(Path.Combine(data.Path, "viewer-download")));

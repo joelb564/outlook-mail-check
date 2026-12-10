@@ -8,6 +8,8 @@ public sealed class ProcessRunner : IProcessRunner
     public async Task<(int ExitCode, string Output)> RunAsync(string file, IReadOnlyList<string> arguments, CancellationToken ct)
     {
         var start = new ProcessStartInfo(file) { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+        // A module path inherited from a newer PowerShell stops Windows' own PowerShell loading its commands.
+        start.Environment.Remove("PSModulePath");
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start " + file);
         var output = await process.StandardOutput.ReadToEndAsync(ct);

@@ -79,8 +79,10 @@ public sealed class ViewerInstaller(HttpClient http, IProcessRunner runner, stri
             // Inside single quotes PowerShell treats everything as plain text except another single quote.
             var check = $"$s = Get-AuthenticodeSignature -LiteralPath '{installer.Replace("'", "''")}'; $s.Status; $s.SignerCertificate.Subject";
             var (_, signature) = await runner.RunAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", check], ct);
+            var seen = string.Join(" / ", signature.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
             if (!ViewerDownload.IsSignedByPublisher(signature))
-                throw new InvalidOperationException("The download's signature is not a valid one from " + ViewerDownload.Publisher + ", so it was not used.");
+                throw new InvalidOperationException($"The download's signature is not a valid one from {ViewerDownload.Publisher}, so it was not used. Windows reported: {(seen.Length > 300 ? seen[..300] : seen)}");
+            progress?.Report("Signature: " + seen);
 
             progress?.Report("Unpacking (this takes a few minutes)…");
             var unpacked = Path.Combine(work, "unpacked");

@@ -84,6 +84,7 @@ public sealed class ActivityTests
             "C:\\Users\\WDAGUtilityAccount\\AppData\\Local\\Microsoft\\Edge\\User Data\\x.js",
             "C:\\Users\\WDAGUtilityAccount\\AppData\\Local\\Packages\\p\\y.dll",
             "C:\\ProgramData\\Microsoft\\Windows\\z.dll",
+            "C:\\Users\\WDAGUtilityAccount\\AppData\\Local\\Temp\\__PSScriptPolicyTest_2gg3s53p.z3e.ps1",
             "C:\\Users\\WDAGUtilityAccount\\AppData\\Roaming\\LibreOffice\\4\\user\\q.js"
             """))!;
         var finding = Assert.Single(summary.Findings);

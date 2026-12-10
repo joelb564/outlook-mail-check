@@ -55,7 +55,7 @@ public static class Activity
             if (root.ValueKind != JsonValueKind.Object) return null;
             var findings = new List<ActivityFinding>();
             Programs(root, findings);
-            Listed(findings, Strings(root, "files").Where(f => !OrdinaryFolders.Any(o => f.Contains(o, StringComparison.OrdinalIgnoreCase))),
+            Listed(findings, Strings(root, "files").Where(f => !IsOrdinaryFile(f)),
                 "A new program or script file appeared: ", "new program or script files");
             Listed(findings, Strings(root, "autostarts"), "Something was set to start automatically: ", "things set to start automatically");
             var sites = Strings(root, "dns").Select(s => s.TrimEnd('.').ToLowerInvariant()).Where(IsOutsideSite).Distinct().ToList();
@@ -125,6 +125,11 @@ public static class Activity
     private static bool IsUserFolder(string path) =>
         (path.StartsWith(@"C:\Users\", StringComparison.OrdinalIgnoreCase) || path.StartsWith(@"C:\ProgramData\", StringComparison.OrdinalIgnoreCase))
         && !OrdinaryFolders.Any(o => path.Contains(o, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Written by Windows or the viewers themselves, or the test file PowerShell makes each time it starts.</summary>
+    private static bool IsOrdinaryFile(string path) =>
+        OrdinaryFolders.Any(o => path.Contains(o, StringComparison.OrdinalIgnoreCase))
+        || path[(path.LastIndexOf('\\') + 1)..].StartsWith("__PSScriptPolicyTest_", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsOutsideSite(string site) =>
         site.Contains('.') && !OrdinarySites.Any(o => site == o || site.EndsWith("." + o, StringComparison.Ordinal));
