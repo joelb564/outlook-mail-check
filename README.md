@@ -75,7 +75,7 @@ Setup:
 2. A shield icon appears next to the clock. Right-click it to turn on Windows
    Sandbox (needs administrator permission and one restart), to set a
    VirusTotal key, or to add the document viewer. Adding the viewer downloads
-   LibreOffice (about 360 MB) from its publisher, checks the publisher's
+   LibreOffice (about 360 MB, 1.5 GB unpacked) from its publisher, checks the publisher's
    signature, and unpacks it into the helper's own folder. It is not installed
    into Windows and only ever runs inside the sandbox. If LibreOffice is
    already installed on the PC, the helper uses that copy and downloads

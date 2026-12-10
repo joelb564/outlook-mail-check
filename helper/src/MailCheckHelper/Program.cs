@@ -155,7 +155,7 @@ internal static class Program
         private void AddViewer()
         {
             var answer = MessageBox.Show(
-                "This downloads LibreOffice, a free office program, from its publisher (The Document Foundation). The download is about 360 MB and it needs over 1 GB of disk space.\n\n" +
+                "This downloads LibreOffice, a free office program, from its publisher (The Document Foundation). The download is about 360 MB and it needs about 1.5 GB of disk space.\n\n" +
                 "It is not installed into Windows. The helper keeps it in its own folder and only ever runs it inside Windows Sandbox, with macros turned off, to show Word, Excel and PowerPoint files.\n\nContinue?",
                 AppName, MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
             if (answer != DialogResult.OK) return;
