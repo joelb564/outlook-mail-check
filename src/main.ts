@@ -8,9 +8,15 @@ import type { EmailInput, Report } from './types';
 
 let run = 0;
 
+/**
+ * The Windows helper (Defender scan and Windows Sandbox) is parked until the
+ * panel's own checks are finished. Its code stays; the button is not shown.
+ */
+const SHOW_HELPER = false;
+
 /** On Windows, offer the optional helper: a Defender scan and opening attachments in Windows Sandbox. */
 function addHelperSection(root: HTMLElement, email: EmailInput, report: Report, mine: number): void {
-  if (!helperCouldExist()) return;
+  if (!SHOW_HELPER || !helperCouldExist()) return;
   const section = document.createElement('section');
   section.className = 'helper';
   const heading = document.createElement('h2');

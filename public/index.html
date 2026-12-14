@@ -5,19 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Mail Check: install</title>
     <style>
-      :root { color-scheme: light dark; }
-      body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 640px; margin: 48px auto; padding: 0 20px; }
-      h1 { display: flex; align-items: center; gap: 12px; font-size: 28px; }
-      .button { display: inline-block; padding: 12px 20px; border-radius: 6px; background: #1f4e79; color: #fff; text-decoration: none; font-weight: 600; }
-      li { margin: 10px 0; }
-      .note { color: #6b6b6b; font-size: 14px; }
+      :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --text: #1b1f24; --muted: #5d6877; --line: #e2e5ea; --accent: #0f6cbd; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #1b1c1f; --card: #26282c; --text: #eceef1; --muted: #a4adb9; --line: #3a3d43; --accent: #6cb8f6; } }
+      body { font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; margin: 0; padding: 40px 20px; background: var(--bg); color: var(--text); }
+      main { max-width: 620px; margin: 0 auto; padding: 28px 32px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+      h1 { display: flex; align-items: center; gap: 12px; font-size: 28px; margin: 0 0 8px; letter-spacing: -0.01em; }
+      h2 { font-size: 18px; margin: 28px 0 8px; }
+      a { color: var(--accent); }
+      .button { display: inline-block; margin: 8px 0; padding: 11px 20px; border-radius: 8px; background: #0f6cbd; color: #fff; text-decoration: none; font-weight: 600; }
+      .button:hover { background: #115ea3; }
+      li { margin: 8px 0; }
+      code { font-family: "Cascadia Mono", ui-monospace, Consolas, monospace; font-size: 0.92em; }
+      .note { color: var(--muted); font-size: 14px; }
     </style>
   </head>
   <body>
+    <main>
     <h1><img src="icon-64.png" width="40" height="40" alt="" /> Mail Check</h1>
     <p>
-      A "Check email" button for Outlook. It checks an email and its attachments for signs of phishing or
-      malware, on your own device, before you open anything.
+      A "Check email" button for Outlook. It checks an email's links, attachments and QR codes for signs of
+      phishing or malware, on your own device, before you open anything.
     </p>
     <p><a class="button" href="manifest.xml" download="manifest.xml">Download manifest.xml</a></p>
     <h2>Add it to Outlook</h2>
@@ -35,31 +42,10 @@
       In Outlook on Windows the button can take up to 24 hours to appear. If "Add from File" is missing, your
       Microsoft 365 administrator has turned off custom add-ins.
     </p>
-    <h2>Optional: the Windows helper</h2>
-    <p>
-      On Windows 11 the helper adds a Microsoft Defender scan, VirusTotal lookups with your own free key, and
-      opening an attachment in Windows Sandbox (Windows 11 Pro), where it cannot reach your files or the internet.
-      Office documents open there in LibreOffice with macros turned off, and what happens while a file is open is
-      logged and shown to you.
-    </p>
-    <ol>
-      <li>
-        <a href="https://github.com/joelb564/outlook-mail-check/releases/latest">Download MailCheckHelper.exe</a>,
-        put it somewhere permanent (for example your Documents folder) and run it.
-      </li>
-      <li>
-        Windows shows "Windows protected your PC" because the program is not signed. Choose
-        <strong>More info → Run anyway</strong>.
-      </li>
-      <li>A shield icon appears next to the clock. Right-click it to turn on Windows Sandbox or set a VirusTotal key.</li>
-      <li>
-        In Outlook, check an email, then choose <strong>Scan with the Windows helper</strong>. The first time, allow
-        the new window and allow it to reach apps on this device.
-      </li>
-    </ol>
     <p class="note">
       Nothing from your email is sent anywhere. This site only serves the add-in's code.
       <a href="https://github.com/joelb564/outlook-mail-check">Source on GitHub</a>.
     </p>
+    </main>
   </body>
 </html>

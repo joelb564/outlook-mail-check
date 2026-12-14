@@ -136,6 +136,87 @@ describe('renderReport', () => {
   });
 });
 
+describe('the look of the report', () => {
+  const high = { id: 'a', severity: 'high' as const, area: 'links' as const, subject: 'evil.example.net', reason: 'Bad link.' };
+  it('says what to do for each verdict, without calling anything safe', () => {
+    renderReport(root, report({ verdict: 'high-risk', findings: [high] }));
+    expect(root.querySelector('.advice')?.textContent).toMatch(/Do not open/);
+    renderReport(root, report({ verdict: 'suspicious', findings: [{ ...high, severity: 'suspicious' }] }));
+    expect(root.querySelector('.advice')?.textContent).toMatch(/careful/i);
+    renderReport(root, report());
+    expect(root.querySelector('.advice')?.textContent).toMatch(/Nothing was flagged/);
+    expect(root.textContent).not.toMatch(/\b(safe|clean)\b/i);
+  });
+  it('labels each finding with its level', () => {
+    renderReport(root, report({
+      verdict: 'high-risk',
+      findings: [high, { ...high, id: 'b', severity: 'suspicious' }, { ...high, id: 'c', severity: 'info' }],
+    }));
+    expect(Array.from(root.querySelectorAll('.finding .tag'), (t) => t.textContent)).toEqual(['High', 'Suspicious', 'Note']);
+    expect(root.querySelector('.finding-high .tag')?.classList.contains('tag-high')).toBe(true);
+  });
+  it('counts the problems in each section beside its heading', () => {
+    renderReport(root, report({
+      verdict: 'high-risk',
+      findings: [high, { ...high, id: 'b', severity: 'suspicious' }, { ...high, id: 'c', severity: 'info' }, { id: 'd', severity: 'info', area: 'sender', reason: 'Note.' }],
+    }));
+    const counts = Array.from(root.querySelectorAll('.card-head'), (h) => [h.querySelector('h2')?.textContent, h.querySelector('.count')?.textContent ?? null]);
+    expect(counts).toEqual([['Sender', null], ['Links', '2']]);
+    expect(root.querySelector('.card-head .count')?.classList.contains('count-high')).toBe(true);
+  });
+  it('summarises what was looked at', () => {
+    renderReport(root, report({
+      hashes: [{ name: 'a.pdf', sha256: HASH }],
+      links: [{ text: 'x', url: 'https://example.org/a', host: 'example.org' }, { text: 'y', url: 'https://example.org/b', host: 'example.org' }],
+      notChecked: [{ subject: 'big.iso', reason: 'Larger than 25 MB.' }],
+    }));
+    expect(Array.from(root.querySelectorAll('.stats .chip'), (c) => c.textContent)).toEqual(['2 links', '1 attachment', '1 not checked']);
+    renderReport(root, report());
+    expect(root.querySelector('.stats')).toBeNull();
+  });
+  it('puts sites with a problem first and marks them', () => {
+    renderReport(root, report({
+      verdict: 'high-risk',
+      findings: [high],
+      links: [
+        { text: 'a', url: 'https://example.org/a', host: 'example.org' },
+        { text: 'b', url: 'https://evil.example.net/b', host: 'evil.example.net' },
+      ],
+    }));
+    const sites = Array.from(root.querySelectorAll('.link-site'));
+    expect(sites.map((s) => s.querySelector('h3')?.textContent)).toEqual(['evil.example.net', 'example.org']);
+    expect(sites[0].classList.contains('link-site-high')).toBe(true);
+    expect(sites[0].querySelector('.tag')?.textContent).toBe('High');
+    expect(sites[1].querySelector('.tag')).toBeNull();
+  });
+  it('folds away ordinary sites when there are many, keeping flagged ones open', () => {
+    const links = Array.from({ length: 9 }, (_, i) => ({ text: `t${i}`, url: `https://s${i}.example.org/`, host: `s${i}.example.org` }));
+    renderReport(root, report({ verdict: 'high-risk', findings: [{ ...high, subject: 's4.example.org' }], links }));
+    const open = Array.from(root.querySelectorAll<HTMLDetailsElement>('details.link-site')).filter((d) => d.open);
+    expect(open.map((d) => d.querySelector('h3')?.textContent)).toEqual(['s4.example.org']);
+    renderReport(root, report({ links: links.slice(0, 3) }));
+    expect(Array.from(root.querySelectorAll<HTMLDetailsElement>('details.link-site')).every((d) => d.open)).toBe(true);
+  });
+  it('does not call an archive problem-free when a file inside it has a problem', () => {
+    renderReport(root, report({
+      verdict: 'high-risk',
+      findings: [{ id: 'm', severity: 'high', area: 'attachment', subject: 'a.docm (inside files.zip)', reason: 'Has a macro.' }],
+      hashes: [{ name: 'files.zip', sha256: HASH }, { name: 'clean.pdf', sha256: HASH }],
+    }));
+    const blocks = Array.from(root.querySelectorAll('.attachment'));
+    const zip = blocks.find((b) => b.querySelector('h3')?.textContent === 'files.zip')!;
+    expect(zip.textContent).not.toContain('No problems found in this file.');
+    expect(zip.textContent).toContain('Problems were found in files inside it.');
+    expect(zip.classList.contains('attachment-high')).toBe(true);
+    expect(blocks.find((b) => b.querySelector('h3')?.textContent === 'clean.pdf')!.textContent).toContain('No problems found in this file.');
+  });
+  it('draws its icons itself, with nothing loaded from elsewhere', () => {
+    renderReport(root, report({ verdict: 'high-risk', findings: [high], hashes: [{ name: 'a.pdf', sha256: HASH }] }));
+    expect(root.querySelector('.verdict-card svg')).not.toBeNull();
+    expect(root.querySelectorAll('img, link, iframe, use, image')).toHaveLength(0);
+  });
+});
+
 describe('renderLoading and renderError', () => {
   it('show a status message', () => {
     renderLoading(root);
