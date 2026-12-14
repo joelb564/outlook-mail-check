@@ -125,6 +125,17 @@ export interface UrlCheck {
   via: string | null;
 }
 
+/** True when the link text is itself a redirecting address that ends up at the same site as the link. */
+function textLeadsTo(text: string, domain: string | null): boolean {
+  const shown = text.trim();
+  if (!domain || !/^https?:\/\/\S+$/i.test(shown)) return false;
+  try {
+    return registrableDomain(new URL(resolveDestination(shown).url).hostname.toLowerCase()) === domain;
+  } catch {
+    return false;
+  }
+}
+
 /** Findings for one link, judged by where it really ends up. */
 export function checkUrl(href: string, text: string): UrlCheck {
   const resolved = resolveDestination(href);
@@ -142,7 +153,7 @@ export function checkUrl(href: string, text: string): UrlCheck {
 
   // Suspicious, not high: newsletters routinely show one address and link through a tracking service.
   const shownDomain = domainShownInText(text);
-  if (shownDomain && shownDomain !== domain) {
+  if (shownDomain && shownDomain !== domain && !textLeadsTo(text, domain)) {
     add('link-text-mismatch', 'suspicious', `The link text shows ${shownDomain}, but it actually goes to ${host}.`);
   }
   if (url.username) {

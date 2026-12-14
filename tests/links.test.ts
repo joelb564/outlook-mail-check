@@ -51,6 +51,14 @@ describe('checkLinks', () => {
   it('does not flag plain-word link text', () => {
     expect(ids(run('https://example.org/x', 'Click here').findings)).not.toContain('link-text-mismatch');
   });
+  it('does not flag a link whose text is the same redirecting address written out in full', () => {
+    const wrapped = 'https://www.google.com/url?q=http://example.org&amp;source=gmail&amp;sa=E';
+    expect(ids(run(wrapped, wrapped).findings)).not.toContain('link-text-mismatch');
+  });
+  it('still flags text that is a redirecting address leading somewhere else', () => {
+    const r = run('https://example.net/x', 'https://www.google.com/url?q=http://example.org');
+    expect(ids(r.findings)).toContain('link-text-mismatch');
+  });
   it('does not mistake a file name or version number in link text for a website', () => {
     expect(ids(run('https://example.org/x', 'Invoice.pdf').findings)).not.toContain('link-text-mismatch');
     expect(ids(run('https://example.org/x', 'report.final.docx').findings)).not.toContain('link-text-mismatch');
