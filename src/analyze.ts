@@ -507,7 +507,10 @@ async function checkContents(
     if (remote > 0) {
       out.notChecked.push({
         subject: 'Pictures in the email',
-        reason: `${remote} ${remote === 1 ? 'picture is' : 'pictures are'} loaded from the internet and ${remote === 1 ? 'was' : 'were'} not scanned for QR codes.`,
+        reason:
+          remote === 1
+            ? '1 picture is stored on the internet, not in the email. Mail Check never downloads anything, so it could not look at it. If it is a QR code, it was not read.'
+            : `${remote} pictures are stored on the internet, not in the email. Mail Check never downloads anything, so it could not look at them. If one of them is a QR code, it was not read.`,
       });
     }
   }

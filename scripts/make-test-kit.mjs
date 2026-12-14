@@ -107,6 +107,30 @@ write('9-attached-email-test.eml', strToU8(
   b64(zipSync({ '[Content_Types].xml': types, 'word/document.xml': doc, 'word/vbaProject.bin': strToU8('MAIL CHECK TEST FILE. Marker only: Document_Open. This is not a macro.') })) +
   '\r\n--MAILCHECK--\r\n'));
 
+// 10. A macro file inside a zip: files inside archives are opened and checked.
+const macroPlaceholder = zipSync({ '[Content_Types].xml': types, 'word/document.xml': doc, 'word/vbaProject.bin': strToU8('MAIL CHECK TEST FILE. Marker only: Document_Open. This is not a macro.') });
+write('10-zip-with-macro-test.zip', zipSync({ 'Invoice.docm': macroPlaceholder, 'readme.txt': strToU8('MAIL CHECK TEST FILE.') }));
+
+// 11. The same, one zip deeper.
+write('11-zip-in-zip-test.zip', zipSync({ 'documents.zip': zipSync({ 'Invoice.docm': macroPlaceholder }) }));
+
+// 12. A zip marked as password-protected. Nothing in it is really encrypted; only the marker is set.
+const locked = zipSync({ 'readme.txt': strToU8('MAIL CHECK TEST FILE.') });
+locked[6] |= 1;
+write('12-locked-test.zip', locked);
+
+// 13. A calendar file with a link to a reserved test address.
+write('13-calendar-test.ics', strToU8('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Mail Check//Test//EN\r\nBEGIN:VEVENT\r\nUID:mail-check-test-13\r\nDTSTAMP:20261214T090000Z\r\nDTSTART:20261220T100000Z\r\nSUMMARY:Mail Check test meeting\r\nDESCRIPTION:Join at http://192.0.2.7/meeting\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n'));
+
+// 14. An internet shortcut pointing at a reserved test address.
+write('14-shortcut-test.url', strToU8('[InternetShortcut]\r\nURL=http://192.0.2.7/shortcut-test\r\n'));
+
+// 15. A file named as a certificate. Placeholder text only.
+write('15-certificate-test.cer', strToU8('MAIL CHECK TEST FILE. Not a certificate.'));
+
+// 16. A binary Excel workbook with the macro marker.
+write('16-macro-test.xlsb', zipSync({ '[Content_Types].xml': types, 'xl/workbook.bin': strToU8('MAIL CHECK TEST FILE.'), 'xl/vbaProject.bin': strToU8('MAIL CHECK TEST FILE. Marker only: Workbook_Open. This is not a macro.') }));
+
 // The test email body: every address is reserved for testing and leads nowhere.
 write('test-email-body.html', strToU8(`<p>Mail Check test email. Every link below is a harmless test address.</p>
 <ul>
