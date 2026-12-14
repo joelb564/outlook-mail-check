@@ -278,3 +278,43 @@ describe('QR codes drawn as shapes in a PDF', () => {
     expect(r.findings).toEqual([]);
   });
 });
+
+describe('links written inside plain text files', () => {
+  it('checks and lists links in a text file', async () => {
+    const r = await run([file('notes.txt', strToU8('Minutes are at https://www.example.org/minutes.\nPay here: http://192.0.2.7/pay (today)\n'))]);
+    expect(r.links).toEqual([
+      { text: '(link inside notes.txt)', url: 'https://www.example.org/minutes', host: 'www.example.org' },
+      { text: '(link inside notes.txt)', url: 'http://192.0.2.7/pay', host: '192.0.2.7' },
+    ]);
+    const finding = r.findings.find((f) => f.id === 'link-ip');
+    expect(finding?.subject).toBe('notes.txt');
+    expect(finding?.area).toBe('attachment');
+  });
+  it('reads links in a spreadsheet export, including one written without http', async () => {
+    const r = await run([file('orders.csv', strToU8('name,site\r\nAlex,"http://192.0.2.7/a"\r\nSam,www.example.org/shop\r\n'))]);
+    expect(r.links.map((l) => l.url)).toEqual(['http://192.0.2.7/a', 'http://www.example.org/shop']);
+  });
+  it('reads a text file saved in the two-byte encoding Windows uses', async () => {
+    const r = await run([file('unicode.txt', join([0xff, 0xfe], utf16('See http://192.0.2.7/wide now')))]);
+    expect(r.links.map((l) => l.url)).toEqual(['http://192.0.2.7/wide']);
+  });
+  it('reads other text types and text files with no ending', async () => {
+    const r = await run([
+      file('README.md', strToU8('[docs](http://192.0.2.7/md)')),
+      file('data.json', strToU8('{"callback":"http://192.0.2.8/json"}')),
+      file('README', strToU8('Visit http://192.0.2.9/plain')),
+    ]);
+    expect(r.links.map((l) => l.url)).toEqual(['http://192.0.2.7/md', 'http://192.0.2.8/json', 'http://192.0.2.9/plain']);
+  });
+  it('lists each address once and folds a long list', async () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `https://www.example.org/p${i}`).join('\n') + '\nhttps://www.example.org/p0\n';
+    const r = await run([file('many.txt', strToU8(lines))]);
+    expect(r.links[r.links.length - 1].text).toBe('(and 20 more links inside many.txt)');
+  });
+  it('raises nothing for a text file with no links, or a media file', async () => {
+    const r = await run([file('notes.txt', strToU8('Nothing to see. Version 2.0 of file.txt, cost 3.50')), file('clip.mp3', Uint8Array.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0]))]);
+    expect(r.findings).toEqual([]);
+    expect(r.links).toEqual([]);
+    expect(r.notChecked).toEqual([]);
+  });
+});

@@ -14,7 +14,7 @@ import { extractPdfImages } from './checks/pdf-images';
 import { readAllQr, stitch, type Pixels } from './checks/qr';
 import { bodyQrTexts } from './checks/qr-body';
 import { carveImages, rtfImages } from './checks/carve';
-import { legacyOfficeLinks, officeLinks, rtfLinks } from './checks/doc-links';
+import { legacyOfficeLinks, officeLinks, rtfLinks, TEXT_LINK_EXT, textFileLinks } from './checks/doc-links';
 import { decodeTiff, isTiff } from './checks/tiff';
 import { embeddedPictures, pdfVectorPixels, svgPixels } from './checks/vector';
 import { checkRtf } from './checks/rtf';
@@ -489,7 +489,10 @@ async function checkFile(
   } else if (sniffed === 'png' || sniffed === 'jpeg' || sniffed === 'gif' || sniffed === 'bmp' || sniffed === 'webp' || sniffed === 'tiff') {
     await checkQrImages(att.name, [bytes], context, local, gallery);
   } else {
-    inspected = PLAIN_EXT.has(ext) || DANGEROUS_EXT.has(ext) || (ext === '' && sniffed === 'unknown' && isPlainTextContent(bytes));
+    const plainText = ext === '' && sniffed === 'unknown' && isPlainTextContent(bytes);
+    inspected = PLAIN_EXT.has(ext) || DANGEROUS_EXT.has(ext) || plainText;
+    // Nothing runs when a text file is opened, but it can still tell its reader to follow a link.
+    if (plainText || TEXT_LINK_EXT.has(ext)) listDocumentLinks(att.name, textFileLinks(bytes, ext === 'csv'), local);
   }
 
   // Never let an unexamined file read as "no problems found".

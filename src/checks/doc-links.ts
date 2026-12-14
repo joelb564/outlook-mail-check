@@ -86,3 +86,26 @@ export function rtfLinks(bytes: Uint8Array): string[] {
   for (const match of text.matchAll(/HYPERLINK\s+(?:\\[a-z]\s+)*"([^"]{1,2000})"/gi)) collect(found, match[1].replace(/\\\\/g, '\\'));
   return [...found];
 }
+
+const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+
+/** File endings whose contents are ordinary text a person reads, where a web address may be written out. */
+export const TEXT_LINK_EXT = new Set(['txt', 'csv', 'tsv', 'log', 'md', 'json', 'vcf', 'rst', 'yml', 'yaml', 'ini', 'cfg', 'conf', 'tex']);
+
+/**
+ * Web addresses written out in a plain text file. Nothing runs when such a
+ * file is opened, but a reader can still be told to follow a link in it.
+ */
+export function textFileLinks(bytes: Uint8Array, commaSeparated = false): string[] {
+  const head = bytes.subarray(0, MAX_TEXT_BYTES);
+  // Windows often saves text with two bytes per character, marked by its first two bytes.
+  const encoding = head[0] === 0xff && head[1] === 0xfe ? 'utf-16le' : head[0] === 0xfe && head[1] === 0xff ? 'utf-16be' : 'utf-8';
+  const text = new TextDecoder(encoding, { fatal: false }).decode(head);
+  const found = new Set<string>();
+  const address = commaSeparated ? /(?:https?:\/\/|(?<![\w@./-])www\.)[^\s<>"'`\\|,;]+/gi : /(?:https?:\/\/|(?<![\w@./-])www\.)[^\s<>"'`\\|]+/gi;
+  for (const match of text.matchAll(address)) {
+    const written = tidy(match[0]);
+    collect(found, /^www\./i.test(written) ? `http://${written}` : written);
+  }
+  return [...found];
+}

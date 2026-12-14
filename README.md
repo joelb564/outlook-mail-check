@@ -27,7 +27,8 @@ with a Microsoft 365 mailbox.
   remote templates, PDF scripts and links (including ones hidden in
   compressed parts), links inside Word, Excel, PowerPoint and rich-text
   files (current and older formats), web-page files with code, certificates, and what a
-  shortcut file would run. Files inside zip archives are opened in memory
+  shortcut file would run. Links written in plain text files are checked
+  too. Files inside zip archives are opened in memory
   and checked the same way, including a zip inside a zip. A locked file sent
   with its password in the email is High risk. Files it cannot look inside
   are listed as not checked.
@@ -60,6 +61,45 @@ with a Microsoft 365 mailbox.
 
 The verdict is **High risk**, **Suspicious** or **No problems found**. It
 never says an email is safe: no tool can prove that.
+
+## How each kind of attachment is treated
+
+A file Mail Check could not examine never counts as "no problems found". It
+is either flagged, or named in a **Not checked** section of the report with
+the reason, and the top of the report shows how many files were not checked.
+
+**Flagged, because it cannot be opened**
+
+- RAR, 7-Zip, gzip, tar and similar archives: Suspicious.
+- Password-protected zips and Office files: Suspicious, or High risk when
+  the email also gives the password.
+- Programs, scripts, installers, shortcuts, disc images and OneNote
+  notebooks: High risk on the file type alone.
+
+**Listed under "Not checked"**
+
+- Saved Outlook messages (`.msg`).
+- Any file type Mail Check has no checks for, such as a drawing, a font or
+  an e-book.
+- Attachments over 25 MB, and attachments that are links to cloud storage.
+- Inside a zip: more than 40 files, zips nested more than three deep, or a
+  file too large to unpack.
+- Pictures beyond the first 40, or when scanning runs out of time.
+- Anything that fails part-way through a check.
+
+**Accepted with light checking, and nothing said**
+
+- Plain text (`.txt`, `.csv`, `.json`, source code, settings files): links
+  written in them are checked and listed; nothing else is.
+- Audio and video: confirmed not to be a disguised program, shortcut or
+  disc image, and otherwise accepted by name.
+- Pictures: scanned for QR codes only.
+- Office, PDF and rich-text files: checked for macros, scripts, links,
+  embedded files and QR codes. A file built to exploit a flaw in Word, Excel
+  or a PDF reader, with none of those in it, is not detected.
+
+Every report ends with "This check cannot prove an email is harmless" for
+that reason.
 
 ## Privacy
 

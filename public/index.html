@@ -4,53 +4,207 @@
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Mail Check: install</title>
+    <meta name="description" content="A Check email button for Outlook. Checks links, attachments and QR codes for signs of phishing or malware, on your own device." />
+    <title>Mail Check for Outlook</title>
+    <link rel="icon" href="icon-32.png" />
     <style>
-      :root { color-scheme: light dark; --bg: #f4f5f7; --card: #fff; --text: #1b1f24; --muted: #5d6877; --line: #e2e5ea; --accent: #0f6cbd; }
-      @media (prefers-color-scheme: dark) { :root { --bg: #1b1c1f; --card: #26282c; --text: #eceef1; --muted: #a4adb9; --line: #3a3d43; --accent: #6cb8f6; } }
-      body { font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; margin: 0; padding: 40px 20px; background: var(--bg); color: var(--text); }
-      main { max-width: 620px; margin: 0 auto; padding: 28px 32px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
-      h1 { display: flex; align-items: center; gap: 12px; font-size: 28px; margin: 0 0 8px; letter-spacing: -0.01em; }
-      h2 { font-size: 18px; margin: 28px 0 8px; }
+      :root {
+        color-scheme: light dark;
+        --bg: #f4f5f7; --card: #ffffff; --text: #1b1f24; --muted: #5d6877; --line: #e2e5ea; --soft: #f1f3f6;
+        --high: #c42b1c; --high-bg: #fdeceb; --high-line: #f3bdb8;
+        --amber: #a15c00; --amber-bg: #fff4e2; --amber-line: #f2d6a6;
+        --calm: #2b5f92; --calm-bg: #eaf2fa; --calm-line: #c3d9ee;
+        --accent: #0f6cbd; --button: #0f6cbd; --button-hover: #115ea3;
+        --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.05);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1b1c1f; --card: #26282c; --text: #eceef1; --muted: #a4adb9; --line: #3a3d43; --soft: #2f3237;
+          --high: #ff9086; --high-bg: #3b2321; --high-line: #6b3531;
+          --amber: #ffc46b; --amber-bg: #3a2e19; --amber-line: #6a5226;
+          --calm: #93c1ee; --calm-bg: #1f2d3b; --calm-line: #35506b;
+          --accent: #6cb8f6; --shadow: none;
+        }
+      }
+      * { box-sizing: border-box; }
+      body { font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; margin: 0; background: var(--bg); color: var(--text); }
+      .wrap { max-width: 880px; margin: 0 auto; padding: 0 24px; }
       a { color: var(--accent); }
-      .button { display: inline-block; margin: 8px 0; padding: 11px 20px; border-radius: 8px; background: #0f6cbd; color: #fff; text-decoration: none; font-weight: 600; }
-      .button:hover { background: #115ea3; }
-      li { margin: 8px 0; }
-      code { font-family: "Cascadia Mono", ui-monospace, Consolas, monospace; font-size: 0.92em; }
-      .note { color: var(--muted); font-size: 14px; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+      h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif; letter-spacing: -0.015em; line-height: 1.2; }
+
+      header { padding: 22px 0; }
+      .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; }
+      .brand img { border-radius: 8px; }
+      .brand a { margin-left: auto; font-weight: 400; font-size: 14px; }
+
+      .hero { padding: 36px 0 44px; display: grid; grid-template-columns: 1.15fr 1fr; gap: 40px; align-items: center; }
+      .hero h1 { font-size: 40px; margin: 0 0 14px; }
+      .hero p { font-size: 18px; color: var(--muted); margin: 0 0 24px; max-width: 30em; }
+      .button { display: inline-flex; align-items: center; gap: 10px; padding: 13px 22px; border-radius: 10px; background: var(--button); color: #fff; text-decoration: none; font-weight: 600; box-shadow: var(--shadow); }
+      .button:hover { background: var(--button-hover); }
+      .button svg { width: 18px; height: 18px; }
+      .under { display: block; margin-top: 12px; font-size: 14px; color: var(--muted); }
+
+      /* A drawing of the panel, so a visitor sees what they will get. */
+      .preview { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: 0 12px 32px rgba(16, 24, 40, 0.10); font-size: 13.5px; line-height: 1.45; }
+      .preview .verdict { border: 1px solid var(--amber-line); background: var(--amber-bg); border-radius: 12px; padding: 12px 14px; }
+      .preview .verdict strong { display: block; color: var(--amber); font-size: 17px; }
+      .preview .row { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+      .preview .row b { display: block; font-size: 12.5px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+      .tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid; margin-bottom: 4px; }
+      .tag-high { color: var(--high); background: var(--high-bg); border-color: var(--high-line); }
+      .tag-amber { color: var(--amber); background: var(--amber-bg); border-color: var(--amber-line); }
+      .tag-calm { color: var(--calm); background: var(--calm-bg); border-color: var(--calm-line); }
+      .preview .foot { color: var(--muted); font-size: 12px; margin: 10px 2px 0; }
+
+      section { padding: 40px 0; border-top: 1px solid var(--line); }
+      section > h2 { font-size: 26px; margin: 0 0 6px; }
+      section > .lead { color: var(--muted); margin: 0 0 24px; max-width: 42em; }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; box-shadow: var(--shadow); }
+      .card h3 { font-size: 17px; margin: 12px 0 6px; }
+      .card p { margin: 0; color: var(--muted); font-size: 15px; }
+      .icon { width: 38px; height: 38px; border-radius: 10px; background: var(--calm-bg); color: var(--calm); display: grid; place-items: center; }
+      .icon svg { width: 20px; height: 20px; }
+
+      ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; display: grid; gap: 12px; }
+      ol.steps li { counter-increment: step; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px 16px 64px; position: relative; box-shadow: var(--shadow); }
+      ol.steps li::before { content: counter(step); position: absolute; left: 18px; top: 15px; width: 30px; height: 30px; border-radius: 50%; background: var(--button); color: #fff; font-weight: 600; display: grid; place-items: center; font-size: 15px; }
+      ol.steps strong { font-weight: 600; }
+      .hint { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
+      code { font-family: "Cascadia Mono", ui-monospace, Consolas, monospace; font-size: 0.92em; background: var(--soft); padding: 1px 6px; border-radius: 5px; }
+
+      .verdicts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+      .verdicts .card { border-left-width: 4px; }
+      .v-high { border-left-color: var(--high); } .v-high h3 { color: var(--high); }
+      .v-amber { border-left-color: var(--amber); } .v-amber h3 { color: var(--amber); }
+      .v-calm { border-left-color: var(--calm); } .v-calm h3 { color: var(--calm); }
+      .verdicts h3 { margin-top: 0; }
+
+      .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      .two ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 15px; }
+      .two li { margin: 6px 0; }
+      .two h3 { margin-top: 0; }
+
+      footer { padding: 28px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px 22px; }
+      footer span { margin-right: auto; }
+
+      @media (max-width: 760px) {
+        .hero { grid-template-columns: 1fr; padding-top: 16px; }
+        .hero h1 { font-size: 32px; }
+        .grid, .verdicts, .two { grid-template-columns: 1fr; }
+      }
     </style>
   </head>
   <body>
-    <main>
-    <h1><img src="icon-64.png" width="40" height="40" alt="" /> Mail Check</h1>
-    <p>
-      A "Check email" button for Outlook. It checks an email's links, attachments and QR codes for signs of
-      phishing or malware, on your own device, before you open anything.
-    </p>
-    <p><a class="button" href="manifest.xml" download="manifest.xml">Download manifest.xml</a></p>
-    <h2>Add it to Outlook</h2>
-    <ol>
-      <li>Download the file with the button above.</li>
-      <li>
-        Open <a href="https://aka.ms/olksideload" target="_blank" rel="noopener">aka.ms/olksideload</a>.
-        Outlook on the web opens with an add-ins window.
-      </li>
-      <li>Choose <strong>My add-ins</strong>, scroll to <strong>Custom Addins</strong>, then <strong>Add a custom add-in → Add from File</strong>.</li>
-      <li>Pick the <code>manifest.xml</code> you downloaded and confirm.</li>
-      <li>Open an email. <strong>Check email</strong> is in the message's apps menu.</li>
-    </ol>
-    <p class="note">
-      In Outlook on Windows the button can take up to 24 hours to appear. If "Add from File" is missing, your
-      Microsoft 365 administrator has turned off custom add-ins.
-    </p>
-    <p class="note">
-      Nothing from your email is sent anywhere. This site only serves the add-in's code.
-      <a href="https://github.com/joelb564/outlook-mail-check">Source on GitHub</a>.
-    </p>
-    <p class="note">
-      Found a problem or a false alarm?
-      <a href="https://github.com/joelb564/outlook-mail-check/issues">Report it on GitHub</a>.
-    </p>
-    </main>
+    <div class="wrap">
+      <header>
+        <div class="brand">
+          <img src="icon-64.png" width="32" height="32" alt="" /> Mail Check
+          <a href="https://github.com/joelb564/outlook-mail-check">Source on GitHub</a>
+        </div>
+      </header>
+
+      <main>
+        <div class="hero">
+          <div>
+            <h1>Check an email before you open anything in it</h1>
+            <p>
+              A "Check email" button for Outlook. It looks at the links, attachments and QR codes in an email for
+              signs of phishing or malware, and tells you what it found in plain words.
+            </p>
+            <a class="button" href="manifest.xml" download="manifest.xml">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 21h14" /></svg>
+              Download the add-in
+            </a>
+            <span class="under">Free. One small file, <code>manifest.xml</code>, then the four steps below. Works with a Microsoft 365 mailbox.</span>
+          </div>
+          <div class="preview" aria-label="An example of a Mail Check report">
+            <div class="verdict"><strong>Suspicious</strong>2 problems found. Be careful, and if in doubt check with the sender another way.</div>
+            <div class="row"><b>Links</b><span class="tag tag-amber">Suspicious</span><br />The link text shows mybank.com, but it actually goes to a different site.</div>
+            <div class="row"><b>Invoice.pdf</b><span class="tag tag-amber">Suspicious</span><br />Contains a QR code. Scanning it with a phone skips the protections on your computer.</div>
+            <p class="foot">Where every link really goes is listed as plain text, so you never need to hover.</p>
+          </div>
+        </div>
+
+        <section>
+          <h2>What it checks</h2>
+          <p class="lead">Everything in the email that you could click, open or scan.</p>
+          <div class="grid">
+            <div class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.700-5.700l-1 1M14 10a4 4 0 00-5.700 0l-3 3a4 4 0 005.700 5.700l1-1" /></svg></div>
+              <h3>Links</h3>
+              <p>Text that shows one site but goes to another, lookalike names, shorteners, free hosting, and links that download a program. Redirects and tracking wrappers are seen through.</p>
+            </div>
+            <div class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5" /></svg></div>
+              <h3>Attachments</h3>
+              <p>Disguised file types, macros, scripts, anything that can run a program, and the links inside documents. Zip files are opened in memory and checked the same way.</p>
+            </div>
+            <div class="card">
+              <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2" /></svg></div>
+              <h3>QR codes</h3>
+              <p>Read without being scanned, in pictures, documents and PDFs, and checked like any other link. Codes that are split up or drawn to hide from scanners are found too.</p>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Add it to Outlook</h2>
+          <p class="lead">About two minutes. You add it once and it follows your mailbox.</p>
+          <ol class="steps">
+            <li><strong>Download the add-in</strong> with the button at the top of this page. It saves a file called <code>manifest.xml</code>.</li>
+            <li>Open <a href="https://aka.ms/olksideload" target="_blank" rel="noopener">aka.ms/olksideload</a>. Outlook on the web opens with an add-ins window.</li>
+            <li>Choose <strong>My add-ins</strong>, scroll to <strong>Custom Addins</strong>, then choose <strong>Add a custom add-in</strong> and <strong>Add from File</strong>. Pick the <code>manifest.xml</code> you downloaded and confirm.</li>
+            <li>Open any email. <strong>Check email</strong> is in the message's apps menu.</li>
+          </ol>
+          <p class="hint">
+            In Outlook on Windows the button can take up to 24 hours to appear. If "Add from File" is missing, your
+            Microsoft 365 administrator has turned off custom add-ins and needs to allow it.
+          </p>
+        </section>
+
+        <section>
+          <h2>Reading the result</h2>
+          <p class="lead">Every report starts with one of three verdicts, followed by the reasons.</p>
+          <div class="verdicts">
+            <div class="card v-high"><h3>High risk</h3><p>Something in the email is a strong sign of an attack. Do not open the attachments or follow the links.</p></div>
+            <div class="card v-amber"><h3>Suspicious</h3><p>Something deserves a second look. Read the reasons, and if in doubt check with the sender another way.</p></div>
+            <div class="card v-calm"><h3>No problems found</h3><p>None of the checks found anything. It never says "safe", because no tool can prove that.</p></div>
+          </div>
+        </section>
+
+        <section>
+          <h2>Private by design</h2>
+          <p class="lead">The checks run on your own device, inside Outlook.</p>
+          <div class="two">
+            <div class="card">
+              <h3>What it does</h3>
+              <ul>
+                <li>Reads the email and its attachments as data. Nothing is opened, displayed or run.</li>
+                <li>Reads links as text. None is ever visited.</li>
+                <li>Sends nothing anywhere. The panel is blocked by the browser from making any connection.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>What it cannot do</h3>
+              <ul>
+                <li>See the page behind a link, so a convincing fake site with an ordinary name is not caught.</li>
+                <li>Recognise known malware, or see what a file does when run.</li>
+                <li>Catch an email with no link or attachment that asks you to phone or reply.</li>
+              </ul>
+            </div>
+          </div>
+          <p class="hint">The full list of what is and is not checked is in the <a href="https://github.com/joelb564/outlook-mail-check#readme">README</a>.</p>
+        </section>
+      </main>
+
+      <footer>
+        <span>Mail Check. MIT licence.</span>
+        <a href="https://github.com/joelb564/outlook-mail-check">Source on GitHub</a>
+        <a href="https://github.com/joelb564/outlook-mail-check/issues">Report a problem or a false alarm</a>
+      </footer>
+    </div>
   </body>
 </html>
