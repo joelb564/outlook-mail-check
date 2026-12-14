@@ -85,17 +85,6 @@ function isOfficeZip(att: AttachmentInput, bytes: Uint8Array): boolean {
   return listZip(bytes)?.entries.some((e) => e.name === '[Content_Types].xml') ?? false;
 }
 
-/** Pictures the body loads from the internet, leaving out ones too small to hold a QR code (tracking pixels, spacers). */
-function remotePictureCount(bodyHtml: string): number {
-  if (!/<img/i.test(bodyHtml)) return 0;
-  const doc = new DOMParser().parseFromString(bodyHtml, 'text/html');
-  return Array.from(doc.querySelectorAll('img')).filter((img) => {
-    if (!/^https?:/i.test(img.getAttribute('src') ?? '')) return false;
-    const side = (name: string) => Number.parseInt(img.getAttribute(name) ?? '', 10);
-    return !(side('width') < 21 || side('height') < 21);
-  }).length;
-}
-
 /** A picture attached to the email in which no QR code was found; it may be one piece of a split code. */
 interface GalleryPicture {
   name: string;
@@ -500,19 +489,6 @@ async function checkContents(
       },
       out,
     );
-  }
-
-  if (depth === 0) {
-    const remote = remotePictureCount(email.bodyHtml);
-    if (remote > 0) {
-      out.notChecked.push({
-        subject: 'Pictures in the email',
-        reason:
-          remote === 1
-            ? '1 picture is stored on the internet, not in the email. Mail Check never downloads anything, so it could not look at it. If it is a QR code, it was not read.'
-            : `${remote} pictures are stored on the internet, not in the email. Mail Check never downloads anything, so it could not look at them. If one of them is a QR code, it was not read.`,
-      });
-    }
   }
 
   const gallery: GalleryPicture[] = [];

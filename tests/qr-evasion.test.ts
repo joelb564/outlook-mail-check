@@ -184,15 +184,11 @@ describe('an animated picture', () => {
 });
 
 describe('pictures the email loads from the internet', () => {
-  it('are reported as not scanned, since the panel never fetches anything', async () => {
+  it('are not mentioned: QR codes are only reported when one is found', async () => {
     const html = '<img src="https://cdn.example.net/a.png"><img src="https://cdn.example.net/b.png"><img src="cid:local">';
     const r = await analyze(makeEmail({ bodyHtml: html }));
-    expect(r.notChecked).toEqual([{ subject: 'Pictures in the email', reason: '2 pictures are stored on the internet, not in the email. Mail Check never downloads anything, so it could not look at them. If one of them is a QR code, it was not read.' }]);
-    expect(r.findings).toEqual([]);
-  });
-  it('says nothing about tiny tracking pixels', async () => {
-    const r = await analyze(makeEmail({ bodyHtml: '<img src="https://t.example.net/o.gif" width="1" height="1">' }));
     expect(r.notChecked).toEqual([]);
+    expect(r.findings).toEqual([]);
   });
 });
 

@@ -43,7 +43,7 @@ with a Microsoft 365 mailbox.
 - Recognise known malware by signature, or see what a file does when run.
 - Read text inside images.
 - Read QR codes in pictures the email loads from the internet (it never fetches
-  anything; it tells you how many pictures it could not scan), QR codes drawn
+  anything, and says nothing about them), QR codes drawn
   as shapes inside a PDF rather than stored as a picture, or codes too blurry
   or stylised to decode. A QR code it cannot read looks the same as no QR code.
 - Look inside RAR, 7-Zip or password-protected archives (it flags them).
