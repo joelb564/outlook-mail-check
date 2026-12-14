@@ -258,7 +258,16 @@ function checkSplitQr(gallery: GalleryPicture[], out: Collected): void {
 function listDocumentLinks(name: string, hrefs: string[], out: Collected): void {
   hrefs.forEach((href, index) => {
     const result = checkUrl(href, '');
-    out.findings.push(...result.findings.map((f) => ({ ...f, area: 'attachment' as const, subject: name })));
+    for (const f of result.findings) {
+      const finding = { ...f, area: 'attachment' as const, subject: name };
+      // In an email, a link to a shared file is everyday. A document that
+      // sends its reader on to one is a common way to hide what is being sent.
+      if (f.id === 'link-file-share') {
+        finding.severity = 'suspicious';
+        finding.reason = f.reason.replace('The link opens a', 'Has a link to a');
+      }
+      out.findings.push(finding);
+    }
     if (result.domain) out.domains.add(result.domain);
     if (index < MAX_LISTED_PDF_LINKS) out.links.push(linkTarget(`(link inside ${name})`, result));
   });

@@ -318,3 +318,23 @@ describe('links written inside plain text files', () => {
     expect(r.notChecked).toEqual([]);
   });
 });
+
+describe('file-sharing links inside a document', () => {
+  const pdf = (url: string) =>
+    latin1(`%PDF-1.5\n1 0 obj\n<< /Type /Annot /Subtype /Link /A << /S /URI /URI (${url}) >> >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`);
+  const REASON = 'Has a link to a file-sharing or form service (1drv.ms). Whatever is stored there was not checked.';
+
+  it('marks a PDF that links to a file-sharing service as suspicious', async () => {
+    const r = await run([file('remittance.pdf', pdf('https://1drv.ms/b/c/abc123'))]);
+    expect(r.findings).toEqual([{ id: 'link-file-share', severity: 'suspicious', area: 'attachment', subject: 'remittance.pdf', reason: REASON }]);
+    expect(r.verdict).toBe('suspicious');
+  });
+  it('marks a Word document that links to a file-sharing service as suspicious', async () => {
+    const r = await run([file('remittance.docx', docx({ 'word/_rels/document.xml.rels': rels(hyperlink('rId1', 'https://1drv.ms/b/c/abc123')) }))]);
+    expect(r.findings).toEqual([{ id: 'link-file-share', severity: 'suspicious', area: 'attachment', subject: 'remittance.docx', reason: REASON }]);
+  });
+  it('still treats the same link in the email itself as a note', async () => {
+    const r = await analyze(makeEmail({ bodyHtml: '<a href="https://1drv.ms/b/c/abc123">remittance.pdf</a>' }));
+    expect(r.findings.map((f) => [f.id, f.severity])).toEqual([['link-file-share', 'info']]);
+  });
+});
