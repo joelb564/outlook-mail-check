@@ -61,7 +61,7 @@ export function parseAuthResults(headers: string): AuthResults | null {
   return out;
 }
 
-function normaliseHomoglyphs(label: string): string {
+export function normaliseHomoglyphs(label: string): string {
   return label
     .replace(/rn/g, 'm')
     .replace(/vv/g, 'w')
@@ -120,6 +120,25 @@ export function lookalikeOf(domain: string): string | null {
     }
   }
   return null;
+}
+
+/**
+ * The brand named by one of these address labels, whole or as a
+ * hyphen-separated word ("paypal", "microsoft-login"), or null.
+ */
+export function brandNamedIn(labels: string[]): string | null {
+  for (const label of labels) {
+    const words = [label, ...label.split('-')].filter(Boolean).map(normaliseHomoglyphs);
+    const brand = BRANDS.find((b) => words.includes(b.name));
+    if (brand) return brand.name;
+  }
+  return null;
+}
+
+/** True if the brand with this name owns the domain. */
+export function isBrandDomain(domain: string, name: string): boolean {
+  const brand = BRANDS.find((b) => b.name === name);
+  return !!brand && belongsToBrand(domain, brand);
 }
 
 const EMAIL_IN_TEXT = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i;

@@ -44,7 +44,7 @@ export function checkArchive(att: AttachmentInput): { findings: Finding[]; notCh
 
   // A nested disc image is already reported as dangerous; avoid saying it twice.
   if (entries.some((e) => NESTED_EXT.has(extensionOf(e.name)) && !DANGEROUS_EXT.has(extensionOf(e.name)))) {
-    add('archive-nested', 'suspicious', 'Contains another archive inside it, which was not opened.');
+    add('archive-nested', 'suspicious', 'Contains another archive inside it, a way of hiding files from scanners.');
   }
   return { findings, notChecked };
 }

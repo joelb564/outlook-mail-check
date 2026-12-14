@@ -6,7 +6,7 @@ import {
   checkFileType, DANGEROUS_EXT, extensionOf, HTML_EXT, isUninspectedArchive, OFFICE_ZIP_EXT, PLAIN_EXT, sniffType,
 } from './checks/filetype';
 import { checkHtmlFile } from './checks/html';
-import { checkLinks, checkUrl } from './checks/links';
+import { checkLinks, checkUrl, scanBody } from './checks/links';
 import { checkOffice, listZip, readZipEntry } from './checks/office';
 import { checkPdf, pdfLinks } from './checks/pdf';
 import { extractPdfImages } from './checks/pdf-images';
@@ -14,6 +14,7 @@ import { readAllQr, stitch, type Pixels } from './checks/qr';
 import { bodyQrTexts } from './checks/qr-body';
 import { checkRtf } from './checks/rtf';
 import { checkSender } from './checks/sender';
+import { readShortcut } from './checks/shortcut';
 import { verdict } from './verdict';
 
 export type { Pixels };
@@ -32,6 +33,12 @@ export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const MAX_LISTED_PDF_LINKS = 20;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const MAX_EMAIL_DEPTH = 3;
+/** How many archives deep Mail Check will look: a zip, a zip inside it, and one more. */
+const MAX_ARCHIVE_DEPTH = 3;
+/** Files opened inside one archive. */
+const MAX_ARCHIVE_FILES_OPENED = 40;
+/** Total size of files unpacked from one archive, in memory only. */
+const MAX_ARCHIVE_UNPACKED_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGES_SCANNED = 40;
 const DEFAULT_QR_BUDGET_MS = 10_000;
 /** Pictures kept for trying to join split QR codes back together. */
@@ -264,6 +271,81 @@ function checkInvitation(name: string, text: string, out: Collected): void {
   }
 }
 
+/** What a shortcut file would run or open. */
+function checkShortcut(name: string, bytes: Uint8Array, out: Collected): void {
+  const shortcut = readShortcut(name, bytes);
+  if (!shortcut) return;
+  const add = (id: string, reason: string) => out.findings.push({ id, severity: 'high', area: 'attachment', subject: name, reason });
+  if (shortcut.runs) add('shortcut-target', `This shortcut would run: ${shortcut.runs}`);
+  if (shortcut.remoteIcon) {
+    add('shortcut-remote-icon', `This shortcut loads its icon from another computer (${shortcut.remoteIcon}), which can give away your Windows sign-in details as soon as its folder is viewed.`);
+  }
+  if (!shortcut.url) return;
+  if (!/^https?:\/\//i.test(shortcut.url)) {
+    add('shortcut-target', `This shortcut opens ${shortcut.url}, which is a file or command and not a website.`);
+    return;
+  }
+  const result = checkUrl(shortcut.url, '');
+  out.findings.push(...result.findings.map((f) => ({ ...f, area: 'attachment' as const, subject: name })));
+  if (result.domain) out.domains.add(result.domain);
+  out.links.push(linkTarget(`(shortcut ${name})`, result));
+}
+
+/** Findings the archive listing has already reported for a file inside it. */
+const REPORTED_BY_LISTING = new Set(['type-dangerous', 'type-double-ext']);
+
+/** Open the files inside a zip, in memory, and check each like an attachment. */
+async function checkArchiveContents(
+  att: AttachmentInput,
+  bytes: Uint8Array,
+  depth: number,
+  archiveDepth: number,
+  context: Context,
+  out: Collected,
+): Promise<void> {
+  const entries = (listZip(bytes)?.entries ?? []).filter((e) => !e.name.endsWith('/') && e.size > 0);
+  if (entries.length === 0) return;
+  if (archiveDepth + 1 >= MAX_ARCHIVE_DEPTH) {
+    out.notChecked.push({ subject: att.name, reason: 'Archives are nested too deeply, so the files inside this one were not checked.' });
+    return;
+  }
+  if (entries.length > MAX_ARCHIVE_FILES_OPENED) {
+    out.notChecked.push({ subject: att.name, reason: `Only the first ${MAX_ARCHIVE_FILES_OPENED} files inside were opened and checked.` });
+  }
+  let unpacked = 0;
+  for (const entry of entries.slice(0, MAX_ARCHIVE_FILES_OPENED)) {
+    const content = unpacked + entry.size > MAX_ARCHIVE_UNPACKED_BYTES ? null : readZipEntry(bytes, entry.name);
+    if (!content) {
+      out.notChecked.push({ subject: `${entry.name} (inside ${att.name})`, reason: 'Too large to unpack, or could not be read.' });
+      continue;
+    }
+    unpacked += content.length;
+    const inner = emptyCollected();
+    const file: AttachmentInput = { name: entry.name, size: content.length, isInline: false, kind: 'file', bytes: content };
+    try {
+      await checkFile(file, content, depth, archiveDepth + 1, context, inner, []);
+    } catch {
+      inner.notChecked.push({ subject: entry.name, reason: 'Could not be checked.' });
+    }
+    const inside = (subject: string | undefined) => `${subject ?? entry.name} (inside ${att.name})`;
+    const findings = inner.findings.filter((f) => !(REPORTED_BY_LISTING.has(f.id) && f.subject === entry.name));
+    out.findings.push(...findings.map((f) => ({ ...f, area: 'attachment' as const, subject: inside(f.subject) })));
+    out.notChecked.push(...inner.notChecked.map((n) => ({ ...n, subject: inside(n.subject) })));
+    // Only files with something to report get their own entry; a zip of fifty ordinary files stays one line.
+    const reported = new Set(findings.map((f) => f.subject));
+    out.hashes.push(...inner.hashes.filter((h) => reported.has(h.name)).map((h) => ({ ...h, name: inside(h.name) })));
+    out.links.push(...inner.links.map((l) => ({ ...l, text: `${l.text || '(image or button)'} (inside ${att.name})` })));
+    inner.domains.forEach((d) => out.domains.add(d));
+  }
+}
+
+const CALENDAR_START = /^\s*BEGIN:VCALENDAR/i;
+const INTERNET_SHORTCUT_EXT = new Set(['url', 'website']);
+
+/** Wording that hands over the password for a locked file. */
+const PASSWORD_WORDING = /\b(pass\s?word|pass\s?code|pass\s?phrase|pwd)\b|\b(pass|pin)\b\s*(code\s*)?(is\b|[:=\-\u2013]|\d)/i;
+const LOCKED_FILE_IDS = new Set(['archive-encrypted', 'office-encrypted']);
+
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Open an attached email as data and check its links and attachments as if it were the email itself. */
@@ -305,6 +387,7 @@ async function checkFile(
   att: AttachmentInput,
   bytes: Uint8Array,
   depth: number,
+  archiveDepth: number,
   context: Context,
   out: Collected,
   gallery: GalleryPicture[],
@@ -317,6 +400,10 @@ async function checkFile(
 
   if (ext === 'eml') {
     await checkAttachedEmail(att.name, bytes, depth, context, local);
+  } else if (sniffed === 'lnk' || INTERNET_SHORTCUT_EXT.has(ext)) {
+    checkShortcut(att.name, bytes, local);
+  } else if (sniffed === 'unknown' && CALENDAR_START.test(new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, 64)))) {
+    checkInvitation(att.name, new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, MAX_HTML_BYTES)), local);
   } else if (sniffed === 'ole' && ext === 'msg') {
     local.notChecked.push({ subject: att.name, reason: 'Saved Outlook messages (.msg) cannot be looked inside.' });
   } else if (sniffed === 'ole') {
@@ -346,6 +433,7 @@ async function checkFile(
       const archive = checkArchive(att);
       findings.push(...archive.findings);
       local.notChecked.push(...archive.notChecked);
+      if (!listZip(bytes)?.encrypted) await checkArchiveContents(att, bytes, depth, archiveDepth, context, local);
     }
   } else if (sniffed === 'html' || HTML_EXT.has(ext)) {
     findings.push(...checkHtmlFile(att));
@@ -425,6 +513,7 @@ async function checkContents(
   }
 
   const gallery: GalleryPicture[] = [];
+  const findingsBefore = out.findings.length;
   for (const att of email.attachments) {
     const skip = (reason: string) => out.notChecked.push({ subject: att.name, reason });
 
@@ -453,12 +542,25 @@ async function checkContents(
         skip(att.error ?? 'Outlook could not provide this attachment.');
         continue;
       }
-      await checkFile(att, att.bytes, depth, context, out, gallery);
+      await checkFile(att, att.bytes, depth, 0, context, out, gallery);
     } catch (error) {
       skip(`Check failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   checkSplitQr(gallery, out);
+
+  const locked = out.findings.slice(findingsBefore).filter((f) => LOCKED_FILE_IDS.has(f.id));
+  if (locked.length && PASSWORD_WORDING.test(scanBody(email.bodyHtml).text)) {
+    for (const subject of new Set(locked.map((f) => f.subject))) {
+      out.findings.push({
+        id: 'password-in-email',
+        severity: 'high',
+        area: 'attachment',
+        subject,
+        reason: 'The email gives the password for this locked file. Locking a file and sending the password with it is a way to get malware past scanners.',
+      });
+    }
+  }
 }
 
 /** Run every check on one email. Never throws for bad content: failures become "not checked" entries. */

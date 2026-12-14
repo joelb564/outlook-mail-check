@@ -45,8 +45,12 @@ export function domainShownInText(text: string): string | null {
   return parsed.isIcann && parsed.domain ? parsed.domain : null;
 }
 
-/** Query parameters that redirect services commonly carry the real destination in. */
-const REDIRECT_PARAMS = ['url', 'q', 'u', 'target', 'dest', 'destination', 'redirect', 'redirect_url', 'redirect_uri', 'link', 'to', 'r', 'goto', 'next', 'continue'];
+/** Query parameters that redirect services commonly carry the real destination in. Compared in lower case. */
+const REDIRECT_PARAMS = new Set([
+  'url', 'q', 'u', 'target', 'dest', 'destination', 'redirect', 'redirect_url', 'redirect_uri', 'redirect_to',
+  'redir', 'link', 'to', 'r', 'goto', 'next', 'continue', 'adurl', 'ds_dest_url', 'dest_url', 'return',
+  'returnurl', 'return_url', 'return_to', 'rurl', 'targeturl', 'target_url', 'forward', 'out', 'location',
+]);
 const MAX_REDIRECT_DEPTH = 5;
 
 function isWebAddress(value: string | null | undefined): value is string {
@@ -78,13 +82,45 @@ function mandrillDestination(link: URL): string | null {
   return /^[a-z0-9.-]+\.[a-z0-9-]+$/i.test(site) && URL.canParse(fallback) ? fallback : null;
 }
 
+const HOST_AND_REST = '([a-z0-9-]+(?:\\.[a-z0-9-]+)+)(/.*)?';
+const GOOGLE_AMP = new RegExp(`^/amp/(s/)?${HOST_AND_REST}$`, 'i');
+const AMP_CACHE = new RegExp(`^/[a-z]+/(s/)?${HOST_AND_REST}$`, 'i');
+
+/**
+ * Well-known sites that pass a visitor on to an address written in the link
+ * itself. Attackers use them so the link appears to go to the trusted site.
+ */
+function trustedSiteRedirect(link: URL): string | null {
+  const host = link.hostname.toLowerCase();
+  const amp = /(^|\.)google\.[a-z.]{2,6}$/.test(host)
+    ? GOOGLE_AMP.exec(link.pathname)
+    : host.endsWith('.cdn.ampproject.org')
+      ? AMP_CACHE.exec(link.pathname)
+      : null;
+  if (amp) {
+    const built = `${amp[1] ? 'https' : 'http'}://${amp[2]}${amp[3] ?? '/'}${link.search}`;
+    if (isWebAddress(built)) return built;
+  }
+  if (/(^|\.)bing\.com$/.test(host) && link.pathname.startsWith('/ck/')) {
+    const packed = link.searchParams.get('u');
+    const decoded = packed?.startsWith('a1') ? decodeBase64Url(packed.slice(2)) : null;
+    if (isWebAddress(decoded)) return decoded;
+  }
+  return null;
+}
+
 /** The real destination a redirect or tracking link carries inside itself, or null. */
 function embeddedDestination(link: URL): string | null {
   const mandrill = mandrillDestination(link);
   if (mandrill) return mandrill;
 
-  for (const name of REDIRECT_PARAMS) {
-    const value = link.searchParams.get(name);
+  const trusted = trustedSiteRedirect(link);
+  if (trusted) return trusted;
+
+  for (const [name, raw] of link.searchParams) {
+    if (!REDIRECT_PARAMS.has(name.toLowerCase())) continue;
+    // "//site/path" means "the same kind of address as this one".
+    const value = raw.startsWith('//') ? `https:${raw}` : raw;
     if (isWebAddress(value)) return value;
   }
   // A base64-encoded address in any parameter ("aHR0c" is how "http" encodes).

@@ -25,7 +25,23 @@ export const DANGEROUS_EXT = new Set([
   'xll', 'wll', 'xlam', 'ppam', 'ade', 'adp', 'accde', 'mde', 'iqy', 'slk', 'one', 'onepkg',
   // macOS, Linux and phone installers
   'dmg', 'pkg', 'command', 'scpt', 'workflow', 'deb', 'rpm', 'apk',
+  // Access databases and add-ins, which carry code
+  'accdb', 'accda', 'accdr', 'accdt', 'accdu', 'mdb', 'mda', 'mdn', 'mdt', 'mdw', 'mdz', 'mad', 'maf', 'mag',
+  'mam', 'maq', 'mar', 'mas', 'mat', 'mau', 'mav', 'maw',
+  // Drivers, controls and other program files
+  'ocx', 'sys', 'drv', 'xbap', 'pyc', 'pyo', 'pyzw', 'bas', 'prg', 'fxp', 'vsmacros', 'vsw', 'crx', 'xpi', 'vsix',
+  // More scripts and command-shell files
+  'psc1', 'psc2', 'psdm1', 'pssc', 'ps2xml', 'cdxml', 'msh', 'msh1', 'msh2', 'mshxml', 'msh1xml', 'msh2xml',
+  'csh', 'ksh', 'shb', 'shs', 'asp', 'its', 'cnt', 'hpj', 'ins', 'isp', 'mcf', 'ops', 'osd', 'pcd', 'plg', 'prf',
+  // More shortcuts, settings and files that make the computer connect somewhere
+  'wsb', 'xnk', 'desklink', 'mydocs', 'mapimail', 'zfsendtotarget', 'printerexport', 'webpnp', 'grp', 'pst',
+  'appcontent-ms', 'udl', 'cpx', 'inetloc', 'webloc', 'fileloc', 'terminal', 'msrcincident', 'job',
+  // More disk images
+  'vmdk', 'vdi', 'udf', 'daa',
 ]);
+
+/** Certificates and key stores: installing one can make a computer trust fake websites or programs. */
+export const CERTIFICATE_EXT = new Set(['cer', 'crt', 'der', 'p7b', 'p7c', 'pfx', 'p12', 'spc']);
 
 /** Archive formats Mail Check cannot look inside. */
 export const UNINSPECTED_ARCHIVE_EXT = new Set([
@@ -34,12 +50,15 @@ export const UNINSPECTED_ARCHIVE_EXT = new Set([
 
 /** Types with nothing to run in them, which need no special check. */
 export const PLAIN_EXT = new Set([
-  'txt', 'csv', 'tsv', 'log', 'md', 'json', 'ics', 'vcf', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp',
+  'txt', 'csv', 'tsv', 'log', 'md', 'json', 'vcf', 'p7s', 'asc', 'sig', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp',
   'tif', 'tiff', 'heic', 'ico', 'mp3', 'mp4', 'm4a', 'wav', 'mov', 'avi', 'mkv', 'webm', 'ogg',
 ]);
 
 export const HTML_EXT = new Set(['html', 'htm', 'shtml', 'svg', 'mht', 'mhtml', 'xhtml', 'xht']);
-export const OFFICE_ZIP_EXT = new Set(['docx', 'xlsx', 'pptx', 'docm', 'xlsm', 'pptm', 'dotm', 'xltm', 'potm', 'ppsx', 'ppsm']);
+export const OFFICE_ZIP_EXT = new Set([
+  'docx', 'xlsx', 'pptx', 'docm', 'xlsm', 'pptm', 'dotm', 'xltm', 'potm', 'ppsx', 'ppsm', 'dotx', 'xltx', 'potx',
+  'xlsb', 'sldx', 'sldm', 'vsdx', 'vsdm', 'vstx', 'vstm', 'vssx', 'vssm',
+]);
 
 const EXPECTED: Record<string, Sniffed> = {
   pdf: 'pdf',
@@ -144,6 +163,9 @@ export function checkFileType(att: AttachmentInput): Finding[] {
   }
   if (DANGEROUS_EXT.has(ext)) {
     add('type-dangerous', 'high', `Files ending in .${ext} can run programs or commands on your computer.`);
+  }
+  if (CERTIFICATE_EXT.has(ext)) {
+    add('type-certificate', 'suspicious', 'This is a security certificate. Installing one can make your computer trust fake websites or programs.');
   }
   if (HTML_EXT.has(ext)) {
     add('type-html', 'suspicious', 'This is a web page file, which is often used for fake sign-in pages.');

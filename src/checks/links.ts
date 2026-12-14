@@ -1,8 +1,34 @@
 import type { EmailInput, Finding, LinkTarget } from '../types';
 import { domainShownInText, hasPunycode, registrableDomain, resolveDestination } from '../domains';
-import { lookalikeOf } from './sender';
+import { DANGEROUS_EXT, extensionOf, UNINSPECTED_ARCHIVE_EXT } from './filetype';
+import { FILE_LIKE_ENDINGS, freeHostOf, isShareService, SHORTENERS } from './hosts';
+import { brandNamedIn, isBrandDomain, lookalikeOf } from './sender';
 
-const SHORTENERS = new Set(['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'ow.ly', 'is.gd', 'rebrand.ly', 'cutt.ly']);
+/** Endings that are dangerous as a file but ordinary at the end of a web address. */
+const WEB_ORDINARY_EXT = new Set(['com', 'js', 'pl', 'py', 'pyw', 'pyz', 'rb', 'sh', 'bash', 'vb', 'ws', 'application', 'website', 'theme', 'command', 'workflow']);
+const MACRO_DOCUMENT_EXT = new Set(['docm', 'xlsm', 'pptm', 'dotm', 'xltm', 'potm', 'ppsm', 'xlam', 'ppam']);
+
+/** The file a link would download, judged by the ending of its address. */
+function downloadFinding(url: URL): { severity: Finding['severity']; reason: string } | null {
+  let last = url.pathname.slice(url.pathname.lastIndexOf('/') + 1);
+  try {
+    last = decodeURIComponent(last);
+  } catch {
+    // Keep the raw text.
+  }
+  const ext = extensionOf(last);
+  if (!ext) return null;
+  if (MACRO_DOCUMENT_EXT.has(ext)) {
+    return { severity: 'suspicious', reason: `The link downloads an Office file that can carry macros (.${ext}). The file was not checked.` };
+  }
+  if (DANGEROUS_EXT.has(ext) && !WEB_ORDINARY_EXT.has(ext)) {
+    return { severity: 'high', reason: `The link downloads a file ending in .${ext}, a kind that can run programs or commands on your computer.` };
+  }
+  if (ext === 'zip' || UNINSPECTED_ARCHIVE_EXT.has(ext)) {
+    return { severity: 'suspicious', reason: `The link downloads an archive (.${ext}). What is inside it was not checked.` };
+  }
+  return null;
+}
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 export interface Link {
@@ -123,16 +149,46 @@ export function checkUrl(href: string, text: string): UrlCheck {
     add('link-userinfo', 'high', `The link is written to look like it goes to ${url.username}, but it actually goes to ${host}.`);
   }
   const brand = domain ? lookalikeOf(domain) : null;
+  const freeHost = freeHostOf(host);
+  const labelsBefore = (end: string) => (host.endsWith(`.${end}`) ? host.slice(0, -end.length - 1).split('.') : []);
   if (brand) {
     add('link-lookalike', 'high', `The link goes to ${domain}, which imitates ${brand}.`);
+  } else if (freeHost) {
+    const named = brandNamedIn(freeHost.chosen.split('.'));
+    if (named) {
+      add('link-lookalike', 'high', `The link uses the name ${named}, but it is a page on ${freeHost.service}, a service where anyone can publish a page.`);
+    }
+  } else if (domain) {
+    const named = brandNamedIn(labelsBefore(domain));
+    if (named && !isBrandDomain(domain, named)) {
+      add('link-brand-subdomain', 'suspicious', `The address starts with ${named} to look familiar, but the site is really ${domain}.`);
+    }
   }
+  if (freeHost) {
+    add(
+      'link-free-hosting',
+      freeHost.kind === 'open' ? 'suspicious' : 'info',
+      freeHost.kind === 'open'
+        ? `The link goes to a page on ${freeHost.service}, a service where anyone can publish a page within minutes. It is not a company's own website.`
+        : `The link goes to a page made with a free website builder (${freeHost.service}).`,
+    );
+  }
+  if (isShareService(host, domain)) {
+    add('link-file-share', 'info', `The link opens a file-sharing or form service (${domain ?? host}). Whatever is stored there was not checked.`);
+  }
+  const fileEnding = FILE_LIKE_ENDINGS.find((ending) => host.endsWith(`.${ending}`));
+  if (fileEnding) {
+    add('link-file-tld', 'suspicious', `The website's name ends in .${fileEnding}, which makes it look like a file name instead of a website.`);
+  }
+  const download = downloadFinding(url);
+  if (download) add('link-download', download.severity, download.reason);
   if (isIpHost(host)) {
     add('link-ip', 'suspicious', 'The link goes to a numeric address instead of a named website.');
   }
   if (hasPunycode(host)) {
     add('link-punycode', 'suspicious', 'The link uses special characters that can make it look like a different website.');
   }
-  if (domain && SHORTENERS.has(domain)) {
+  if (SHORTENERS.has(host) || (domain && SHORTENERS.has(domain))) {
     add('link-shortener', 'suspicious', 'The link uses a shortening service that hides where it really goes.');
   }
   return { findings, domain, url: resolved.url, host, via: resolved.via };
