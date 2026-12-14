@@ -1,4 +1,4 @@
-import type { EmailInput, Finding, LinkTarget } from '../types';
+import type { EmailInput, Finding, LinkTarget, NotChecked } from '../types';
 import { domainShownInText, hasPunycode, registrableDomain, resolveDestination } from '../domains';
 import { DANGEROUS_EXT, extensionOf, UNINSPECTED_ARCHIVE_EXT } from './filetype';
 import { FILE_LIKE_ENDINGS, freeHostOf, isShareService, SHORTENERS, SINGLE_SERVICE_SHORT_HOSTS } from './hosts';
@@ -137,6 +137,16 @@ function textLeadsTo(text: string, domain: string | null): boolean {
 }
 
 /** Findings for one link, judged by where it really ends up. */
+/** The file name a link shows as its text, such as "invoice.pdf", or null when the text is anything else. */
+export function fileNameShown(text: string): string | null {
+  const shown = text.trim();
+  if (!/^[^\\/:*?"<>|\n]{1,150}\.[A-Za-z0-9]{1,8}$/.test(shown)) return null;
+  return domainShownInText(shown) ? null : shown;
+}
+
+/** What to say about a file that is stored on a sharing service instead of being attached. */
+export const NOT_ATTACHED = (service: string) => `Not attached. It is stored on ${service}, so Mail Check could not look inside it.`;
+
 export function checkUrl(href: string, text: string): UrlCheck {
   const resolved = resolveDestination(href);
   let url: URL;
@@ -185,7 +195,15 @@ export function checkUrl(href: string, text: string): UrlCheck {
     );
   }
   if (isShareService(host, domain)) {
-    add('link-file-share', 'info', `The link opens a file-sharing or form service (${domain ?? host}). Whatever is stored there was not checked.`);
+    const service = domain ?? host;
+    const fileName = fileNameShown(text);
+    add(
+      'link-file-share',
+      'info',
+      fileName
+        ? `"${fileName}" is not attached. It is a link to a file-sharing service (${service}), and whatever is stored there was not checked.`
+        : `The link opens a file-sharing or form service (${service}). Whatever is stored there was not checked.`,
+    );
   }
   const fileEnding = FILE_LIKE_ENDINGS.find((ending) => host.endsWith(`.${ending}`));
   if (fileEnding) {
@@ -205,7 +223,8 @@ export function checkUrl(href: string, text: string): UrlCheck {
   return { findings, domain, url: resolved.url, host, via: resolved.via };
 }
 
-export function checkLinks(email: EmailInput): { findings: Finding[]; domains: string[]; links: LinkTarget[] } {
+export function checkLinks(email: EmailInput): { findings: Finding[]; domains: string[]; links: LinkTarget[]; notChecked: NotChecked[] } {
+  const shared = new Map<string, NotChecked>();
   const findings: Finding[] = [];
   const seen = new Set<string>();
   const domains = new Set<string>();
@@ -235,6 +254,17 @@ export function checkLinks(email: EmailInput): { findings: Finding[]; domains: s
     }
     if (result.domain) domains.add(result.domain);
     result.findings.forEach(addFinding);
+    // The panel never downloads anything, so what a sharing link holds goes unchecked. Say so.
+    if (result.findings.some((f) => f.id === 'link-file-share') && !shared.has(result.url)) {
+      const service = result.domain ?? result.host;
+      const fileName = fileNameShown(link.text === PLAIN_TEXT_LABEL ? '' : link.text);
+      shared.set(
+        result.url,
+        fileName
+          ? { subject: fileName, reason: NOT_ATTACHED(service) }
+          : { subject: `Link to ${service}`, reason: 'Whatever is stored there was not checked.' },
+      );
+    }
   }
 
   for (const link of body.special) {
@@ -269,5 +299,5 @@ export function checkLinks(email: EmailInput): { findings: Finding[]; domains: s
     });
   }
 
-  return { findings, domains: [...domains], links: [...links.values()] };
+  return { findings, domains: [...domains], links: [...links.values()], notChecked: [...shared.values()] };
 }

@@ -19,7 +19,8 @@ with a Microsoft 365 mailbox.
   links and redirects through Google and Bing are seen through. Links to
   file-sharing and form services are noted, because what is stored there
   cannot be checked: the panel never downloads anything, so a file sent as
-  a sharing link instead of an attachment is not looked at. The same kind
+  a sharing link instead of an attachment is not looked at, and is listed
+  under Not checked. The same kind
   of link inside an attached document is marked Suspicious.
 - **Where the links go:** every link's real destination is listed as plain
   text, grouped by site, so you never need to hover over a link in the email.

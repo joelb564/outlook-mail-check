@@ -78,3 +78,45 @@ describe('analyze', () => {
     expect(r.findings.some((f) => f.id === 'archive-dangerous' && f.subject === 'doc.docx')).toBe(false);
   });
 });
+
+describe('files sent as a sharing link instead of an attachment', () => {
+  const body = (text: string, href = 'https://1drv.ms/b/c/abc123') => makeEmail({ bodyHtml: `<p>Hi</p><a href="${href}">${text}</a>` });
+
+  it('says a file named in a sharing link is not attached and was not checked', async () => {
+    const r = await analyze(body('remittance-advice.pdf'));
+    expect(r.findings).toEqual([
+      {
+        id: 'link-file-share',
+        severity: 'info',
+        area: 'links',
+        subject: '1drv.ms',
+        reason: '"remittance-advice.pdf" is not attached. It is a link to a file-sharing service (1drv.ms), and whatever is stored there was not checked.',
+      },
+    ]);
+    expect(r.notChecked).toEqual([
+      { subject: 'remittance-advice.pdf', reason: 'Not attached. It is stored on 1drv.ms, so Mail Check could not look inside it.' },
+    ]);
+  });
+  it('counts any other sharing link as not checked too', async () => {
+    const r = await analyze(body('View the folder'));
+    expect(r.findings.map((f) => f.reason)).toEqual(['The link opens a file-sharing or form service (1drv.ms). Whatever is stored there was not checked.']);
+    expect(r.notChecked).toEqual([{ subject: 'Link to 1drv.ms', reason: 'Whatever is stored there was not checked.' }]);
+  });
+  it('does not take a website name in the link text for a file name', async () => {
+    const r = await analyze(body('dropbox.com', 'https://www.dropbox.com/s/abc/x'));
+    expect(r.notChecked.map((n) => n.subject)).toEqual(['Link to dropbox.com']);
+  });
+  it('lists the same sharing link once', async () => {
+    const r = await analyze(makeEmail({ bodyHtml: '<a href="https://1drv.ms/b/c/abc123">a.pdf</a> <a href="https://1drv.ms/b/c/abc123">a.pdf</a>' }));
+    expect(r.notChecked).toHaveLength(1);
+  });
+  it('leaves ordinary links out of the not-checked list', async () => {
+    const r = await analyze(body('report.pdf', 'https://www.example.org/report'));
+    expect(r.notChecked).toEqual([]);
+  });
+  it('says a cloud attachment was not checked', async () => {
+    const cloud: AttachmentInput = { name: 'shared.docx', size: 0, isInline: false, kind: 'cloud', url: 'https://1drv.ms/w/c/abc123' };
+    const r = await analyze(makeEmail({ attachments: [cloud] }));
+    expect(r.notChecked).toEqual([{ subject: 'shared.docx', reason: 'Not attached. It is stored on 1drv.ms, so Mail Check could not look inside it.' }]);
+  });
+});

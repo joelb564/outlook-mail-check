@@ -7,7 +7,7 @@ import {
   isPlainTextContent,
 } from './checks/filetype';
 import { checkHtmlFile } from './checks/html';
-import { checkLinks, checkUrl, scanBody } from './checks/links';
+import { checkLinks, checkUrl, NOT_ATTACHED, scanBody } from './checks/links';
 import { checkOffice, listZip, readZipEntry } from './checks/office';
 import { checkPdf, pdfLinks } from './checks/pdf';
 import { extractPdfImages } from './checks/pdf-images';
@@ -536,6 +536,7 @@ async function checkContents(
   out.findings.push(...links.findings);
   out.links.push(...links.links);
   links.domains.forEach((d) => out.domains.add(d));
+  out.notChecked.push(...links.notChecked);
 
   for (const text of bodyQrTexts(email.bodyHtml)) {
     reportQr(
@@ -562,6 +563,7 @@ async function checkContents(
       const result = checkUrl(att.url, '');
       if (result.domain) out.domains.add(result.domain);
       out.findings.push(...result.findings.map((f) => ({ ...f, subject: att.name })));
+      skip(NOT_ATTACHED(result.domain ?? result.host));
       continue;
     }
     if (att.size > MAX_ATTACHMENT_BYTES || (att.bytes && att.bytes.length > MAX_ATTACHMENT_BYTES)) {
