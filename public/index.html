@@ -8,23 +8,24 @@
     <title>Mail Check for Outlook</title>
     <link rel="icon" href="icon-32.png" />
     <style>
+      /* Dark is the default. The switch in the header is a plain checkbox, so the page needs no script. */
       :root {
-        color-scheme: light dark;
+        color-scheme: dark;
+        --bg: #1b1c1f; --card: #26282c; --text: #eceef1; --muted: #a4adb9; --line: #3a3d43; --soft: #2f3237;
+        --high: #ff9086; --high-bg: #3b2321; --high-line: #6b3531;
+        --amber: #ffc46b; --amber-bg: #3a2e19; --amber-line: #6a5226;
+        --calm: #93c1ee; --calm-bg: #1f2d3b; --calm-line: #35506b;
+        --accent: #6cb8f6; --button: #0f6cbd; --button-hover: #2886de;
+        --shadow: none; --lift: 0 12px 32px rgba(0, 0, 0, 0.35);
+      }
+      :root:has(#light:checked) {
+        color-scheme: light;
         --bg: #f4f5f7; --card: #ffffff; --text: #1b1f24; --muted: #5d6877; --line: #e2e5ea; --soft: #f1f3f6;
         --high: #c42b1c; --high-bg: #fdeceb; --high-line: #f3bdb8;
         --amber: #a15c00; --amber-bg: #fff4e2; --amber-line: #f2d6a6;
         --calm: #2b5f92; --calm-bg: #eaf2fa; --calm-line: #c3d9ee;
-        --accent: #0f6cbd; --button: #0f6cbd; --button-hover: #115ea3;
-        --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.05);
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #1b1c1f; --card: #26282c; --text: #eceef1; --muted: #a4adb9; --line: #3a3d43; --soft: #2f3237;
-          --high: #ff9086; --high-bg: #3b2321; --high-line: #6b3531;
-          --amber: #ffc46b; --amber-bg: #3a2e19; --amber-line: #6a5226;
-          --calm: #93c1ee; --calm-bg: #1f2d3b; --calm-line: #35506b;
-          --accent: #6cb8f6; --shadow: none;
-        }
+        --accent: #0f6cbd; --button-hover: #115ea3;
+        --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.05); --lift: 0 12px 32px rgba(16, 24, 40, 0.10);
       }
       * { box-sizing: border-box; }
       body { font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; margin: 0; background: var(--bg); color: var(--text); }
@@ -36,7 +37,13 @@
       header { padding: 22px 0; }
       .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; }
       .brand img { border-radius: 8px; }
-      .brand a { margin-left: auto; font-weight: 400; font-size: 14px; }
+      .brand a { font-weight: 400; font-size: 14px; margin-left: 12px; }
+      .theme { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-weight: 400; font-size: 14px; color: var(--muted); cursor: pointer; user-select: none; }
+      .theme input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+      .theme .track { width: 36px; height: 20px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line); position: relative; }
+      .theme .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform 0.15s; }
+      .theme input:checked + .track::after { transform: translateX(16px); background: var(--button); }
+      .theme input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 3px; }
 
       .hero { padding: 36px 0 44px; display: grid; grid-template-columns: 1.15fr 1fr; gap: 40px; align-items: center; }
       .hero h1 { font-size: 40px; margin: 0 0 14px; }
@@ -47,7 +54,7 @@
       .under { display: block; margin-top: 12px; font-size: 14px; color: var(--muted); }
 
       /* A drawing of the panel, so a visitor sees what they will get. */
-      .preview { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: 0 12px 32px rgba(16, 24, 40, 0.10); font-size: 13.5px; line-height: 1.45; }
+      .preview { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; box-shadow: var(--lift); font-size: 13.5px; line-height: 1.45; }
       .preview .verdict { border: 1px solid var(--amber-line); background: var(--amber-bg); border-radius: 12px; padding: 12px 14px; }
       .preview .verdict strong { display: block; color: var(--amber); font-size: 17px; }
       .preview .row { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
@@ -102,6 +109,7 @@
       <header>
         <div class="brand">
           <img src="icon-64.png" width="32" height="32" alt="" /> Mail Check
+          <label class="theme"><input type="checkbox" id="light" /><span class="track"></span>Light mode</label>
           <a href="https://github.com/joelb564/outlook-mail-check">Source on GitHub</a>
         </div>
       </header>
