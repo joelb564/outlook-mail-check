@@ -60,13 +60,6 @@ with a Microsoft 365 mailbox.
 The verdict is **High risk**, **Suspicious** or **No problems found**. It
 never says an email is safe: no tool can prove that.
 
-## The Windows helper (parked)
-
-A Windows helper that adds a Microsoft Defender scan and opens attachments
-in Windows Sandbox exists in `helper/`, but it is not part of the first
-version and the panel does not offer it. The first version is the checks
-above, which need nothing installed beyond the add-in.
-
 ## Privacy
 
 Everything runs on your own device, inside Outlook.
@@ -79,18 +72,20 @@ Everything runs on your own device, inside Outlook.
 - Links are read as text. None is ever visited.
 - The published site only serves the panel's code. The one outside script is
   Microsoft's own Office.js, which Outlook requires.
+- The panel page carries a security policy that makes the browser itself
+  refuse any connection from it, to anywhere.
 - "View on VirusTotal" links open VirusTotal's public page for a file
   fingerprint or domain only when you click them.
 
 ## Install
 
-1. Open the published site (`https://<owner>.github.io/<repo>/`) and press
+1. Open <https://joelb564.github.io/outlook-mail-check/> and press
    **Download manifest.xml**.
 2. Go to <https://aka.ms/olksideload>. Outlook on the web opens with the
-   add-ins dialog.
-3. Choose **My add-ins**, then under **Custom Addins** choose
-   **Add from File** and pick `manifest.xml`.
-4. Open an email. **Check email** appears in the message's app menu. In
+   add-ins window.
+3. Choose **My add-ins**, scroll to **Custom Addins**, then choose
+   **Add a custom add-in**, **Add from File**, and pick `manifest.xml`.
+4. Open an email. **Check email** appears in the message's apps menu. In
    Outlook on Windows it can take up to 24 hours to show.
 
 If "Add from File" is missing, your Microsoft 365 administrator has turned
@@ -106,6 +101,14 @@ off custom add-ins and needs to allow it.
 Pushing to `main` runs the tests and publishes `dist/` to GitHub Pages
 (repository Settings, Pages, Source: GitHub Actions).
 
-Design and plan: `docs/superpowers/`.
+`node scripts/make-test-kit.mjs` writes a folder of harmless files that each
+trip one check, for trying the add-in on real email.
 
-The parked helper is in `helper/` (C#, .NET 10): `dotnet test helper/tests/MailCheckHelper.Tests`.
+A Windows helper (Microsoft Defender scan, and opening attachments in Windows
+Sandbox) is being kept for a later version on the `sandbox-helper` branch. It
+is not part of this version.
+
+## Licence
+
+MIT. See `LICENSE`.
+

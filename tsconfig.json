@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "types": ["office-js", "node"]
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "tests", "vite.config.ts", "site-policy.ts"]
 }

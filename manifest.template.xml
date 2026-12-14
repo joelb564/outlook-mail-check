@@ -12,7 +12,7 @@
   <Description DefaultValue="Checks an email and its attachments for signs of phishing or malware, on your own device, before you open anything."/>
   <IconUrl DefaultValue="{{BASE_URL}}/icon-64.png"/>
   <HighResolutionIconUrl DefaultValue="{{BASE_URL}}/icon-128.png"/>
-  <SupportUrl DefaultValue="{{BASE_URL}}/taskpane.html"/>
+  <SupportUrl DefaultValue="{{BASE_URL}}/index.html"/>
   <Hosts>
     <Host Name="Mailbox"/>
   </Hosts>

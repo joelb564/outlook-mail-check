@@ -2,3 +2,5 @@ node_modules
 dist
 .superpowers
 test-kit
+# Local build output left over from the parked helper (kept on the sandbox-helper branch)
+helper/
