@@ -52,7 +52,25 @@ export const UNINSPECTED_ARCHIVE_EXT = new Set([
 export const PLAIN_EXT = new Set([
   'txt', 'csv', 'tsv', 'log', 'md', 'json', 'vcf', 'p7s', 'asc', 'sig', 'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp',
   'tif', 'tiff', 'heic', 'ico', 'mp3', 'mp4', 'm4a', 'wav', 'mov', 'avi', 'mkv', 'webm', 'ogg',
+  // Stylesheets, settings and source text: nothing runs when these are opened.
+  'css', 'scss', 'less', 'yml', 'yaml', 'toml', 'ini', 'cfg', 'conf', 'rst', 'tex', 'bib', 'sql', 'srt', 'vtt',
+  'c', 'h', 'cpp', 'hpp', 'cs', 'java', 'kt', 'go', 'rs', 'ts', 'tsx', 'jsx', 'swift', 'r', 'lock', 'gitignore',
 ]);
+
+/** True for a file with no ending that holds ordinary text and is not marked as a script. */
+export function isPlainTextContent(bytes: Uint8Array): boolean {
+  const head = bytes.subarray(0, 4096);
+  if (head.length === 0 || (head[0] === 0x23 && head[1] === 0x21)) return false; // "#!" marks a script
+  for (const byte of head) {
+    if (byte < 0x09 || (byte > 0x0d && byte < 0x20) || byte === 0x7f) return false;
+  }
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(head.length < 4096 ? head : head.subarray(0, 4090));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export const HTML_EXT = new Set(['html', 'htm', 'shtml', 'svg', 'mht', 'mhtml', 'xhtml', 'xht']);
 export const OFFICE_ZIP_EXT = new Set([

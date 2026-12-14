@@ -4,6 +4,7 @@ import { domainShownInText } from './domains';
 import { checkArchive } from './checks/archive';
 import {
   checkFileType, DANGEROUS_EXT, extensionOf, HTML_EXT, isUninspectedArchive, OFFICE_ZIP_EXT, PLAIN_EXT, sniffType,
+  isPlainTextContent,
 } from './checks/filetype';
 import { checkHtmlFile } from './checks/html';
 import { checkLinks, checkUrl, scanBody } from './checks/links';
@@ -488,7 +489,7 @@ async function checkFile(
   } else if (sniffed === 'png' || sniffed === 'jpeg' || sniffed === 'gif' || sniffed === 'bmp' || sniffed === 'webp' || sniffed === 'tiff') {
     await checkQrImages(att.name, [bytes], context, local, gallery);
   } else {
-    inspected = PLAIN_EXT.has(ext) || DANGEROUS_EXT.has(ext);
+    inspected = PLAIN_EXT.has(ext) || DANGEROUS_EXT.has(ext) || (ext === '' && sniffed === 'unknown' && isPlainTextContent(bytes));
   }
 
   // Never let an unexamined file read as "no problems found".

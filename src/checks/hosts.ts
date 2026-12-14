@@ -71,6 +71,7 @@ const SHARE_DOMAINS = new Set([
   'formstack.com', 'cognitoforms.com', 'wufoo.com', 'airtable.com', 'evernote.com', 'onenote.com',
 ]);
 const SHARE_HOSTS = new Set([
+  'photos.app.goo.gl',
   'drive.google.com', 'docs.google.com', 'onedrive.live.com', 'forms.office.com', 'forms.cloud.microsoft',
   'forms.microsoft.com', 'acrobat.adobe.com', 'documentcloud.adobe.com', 'www.icloud.com',
 ]);
@@ -78,6 +79,9 @@ const SHARE_HOSTS = new Set([
 export function isShareService(host: string, domain: string | null): boolean {
   return SHARE_HOSTS.has(host) || (!!domain && SHARE_DOMAINS.has(domain));
 }
+
+/** Short links that can only lead into one service, so they hide nothing about where they go. */
+export const SINGLE_SERVICE_SHORT_HOSTS = new Set(['photos.app.goo.gl', 'maps.app.goo.gl']);
 
 /** Endings that are also everyday file types, so a site name reads like a file name. */
 export const FILE_LIKE_ENDINGS = ['zip', 'mov'];

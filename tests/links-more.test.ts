@@ -132,3 +132,14 @@ describe('redirects through trusted sites', () => {
     expect(ids(r.findings)).toContain('link-lookalike');
   });
 });
+
+describe('short links that can only lead to one service', () => {
+  const run = (href: string) => check(href);
+  it('does not call a Google Photos or Maps share link a shortener', () => {
+    expect(ids(run('https://photos.app.goo.gl/AbCdEf123').findings)).toEqual(['link-file-share']);
+    expect(ids(run('https://maps.app.goo.gl/AbCdEf123').findings)).toEqual([]);
+  });
+  it('still flags the general goo.gl shortener', () => {
+    expect(ids(run('https://goo.gl/AbCdEf').findings)).toContain('link-shortener');
+  });
+});

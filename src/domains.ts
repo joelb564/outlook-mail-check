@@ -33,12 +33,17 @@ export function unwrapSafeLink(url: string): string {
   return url;
 }
 
+/** Text that is only a name ending in a file type that also happens to be a domain ending. */
+const FILE_NAME_TEXT = /^[\w.-]+\.(zip|mov|sh|py|pl|pm|rs|md|app|ps|so)$/i;
+
 /**
  * The registrable domain named in a piece of visible text, or null. Only
  * real internet domain endings count, so "Invoice.pdf" or "v2.0" in link
  * text is not mistaken for a website.
  */
 export function domainShownInText(text: string): string | null {
+  // A bare file name such as "tool-2.1.0.zip" or "install.sh" is not a website, though its ending is also a domain ending.
+  if (FILE_NAME_TEXT.test(text.trim()) && !/^www\./i.test(text.trim())) return null;
   const match = /^(?:https?:\/\/)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/:?#]|$)/i.exec(text.trim());
   if (!match) return null;
   const parsed = parse(match[1].toLowerCase());

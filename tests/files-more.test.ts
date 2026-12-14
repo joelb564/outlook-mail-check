@@ -177,3 +177,18 @@ describe('shortcut files', () => {
     expect(hit?.reason).toContain('file://192.0.2.7/share/run.exe');
   });
 });
+
+describe('ordinary text files in a project folder', () => {
+  it('does not list stylesheets, settings files or source text as not checked', async () => {
+    const names = ['style.css', 'config.yml', 'settings.yaml', 'pyproject.toml', 'setup.cfg', 'app.ini', 'notes.rst', 'paper.tex', 'query.sql', 'main.c', 'main.h', 'App.java', 'main.go', 'lib.rs', 'index.ts', 'LICENSE', 'README', '.gitignore', 'Makefile'];
+    const zip = zipSync(Object.fromEntries(names.map((n) => [`project/${n}`, strToU8('plain text')])));
+    const r = await analyze(makeEmail({ attachments: [{ name: 'project.zip', size: zip.length, isInline: false, kind: 'file', bytes: zip }] }));
+    expect(r.notChecked).toEqual([]);
+    expect(r.findings).toEqual([]);
+  });
+  it('still lists a file with no ending whose content is not text', async () => {
+    const zip = zipSync({ 'project/blob': Uint8Array.from([0, 1, 2, 3, 250, 251, 0, 0, 7, 9]) });
+    const r = await analyze(makeEmail({ attachments: [{ name: 'project.zip', size: zip.length, isInline: false, kind: 'file', bytes: zip }] }));
+    expect(r.notChecked.length).toBe(1);
+  });
+});

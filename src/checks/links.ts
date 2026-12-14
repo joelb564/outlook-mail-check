@@ -1,7 +1,7 @@
 import type { EmailInput, Finding, LinkTarget } from '../types';
 import { domainShownInText, hasPunycode, registrableDomain, resolveDestination } from '../domains';
 import { DANGEROUS_EXT, extensionOf, UNINSPECTED_ARCHIVE_EXT } from './filetype';
-import { FILE_LIKE_ENDINGS, freeHostOf, isShareService, SHORTENERS } from './hosts';
+import { FILE_LIKE_ENDINGS, freeHostOf, isShareService, SHORTENERS, SINGLE_SERVICE_SHORT_HOSTS } from './hosts';
 import { brandNamedIn, isBrandDomain, lookalikeOf } from './sender';
 
 /** Endings that are dangerous as a file but ordinary at the end of a web address. */
@@ -199,7 +199,7 @@ export function checkUrl(href: string, text: string): UrlCheck {
   if (hasPunycode(host)) {
     add('link-punycode', 'suspicious', 'The link uses special characters that can make it look like a different website.');
   }
-  if (SHORTENERS.has(host) || (domain && SHORTENERS.has(domain))) {
+  if (!SINGLE_SERVICE_SHORT_HOSTS.has(host) && (SHORTENERS.has(host) || (domain && SHORTENERS.has(domain)))) {
     add('link-shortener', 'suspicious', 'The link uses a shortening service that hides where it really goes.');
   }
   return { findings, domain, url: resolved.url, host, via: resolved.via };

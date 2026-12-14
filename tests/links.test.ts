@@ -55,6 +55,15 @@ describe('checkLinks', () => {
     const wrapped = 'https://www.google.com/url?q=http://example.org&amp;source=gmail&amp;sa=E';
     expect(ids(run(wrapped, wrapped).findings)).not.toContain('link-text-mismatch');
   });
+  it('does not take a file name in the link text for a website', () => {
+    for (const name of ['tool-2.1.0.zip', 'install.sh', 'setup.py', 'clip.mov', 'notes.md', 'main.rs', 'Report.app']) {
+      expect(ids(run('https://example.org/files/x', name).findings), name).not.toContain('link-text-mismatch');
+    }
+  });
+  it('still flags a written-out address that ends like a file type', () => {
+    expect(ids(run('https://example.org/x', 'https://secure-login.zip/account').findings)).toContain('link-text-mismatch');
+    expect(ids(run('https://example.org/x', 'www.docs.zip').findings)).toContain('link-text-mismatch');
+  });
   it('still flags text that is a redirecting address leading somewhere else', () => {
     const r = run('https://example.net/x', 'https://www.google.com/url?q=http://example.org');
     expect(ids(r.findings)).toContain('link-text-mismatch');
