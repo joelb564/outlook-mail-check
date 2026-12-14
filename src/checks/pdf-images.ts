@@ -7,7 +7,7 @@ const MAX_SIDE = 5000;
 const MAX_RAW_BYTES = 40 * 1024 * 1024;
 const latin1 = new TextDecoder('latin1');
 
-function inflateCapped(data: Uint8Array, cap: number): Uint8Array | null {
+export function inflateCapped(data: Uint8Array, cap: number): Uint8Array | null {
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {

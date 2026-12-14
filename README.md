@@ -24,16 +24,19 @@ with a Microsoft 365 mailbox.
 - **Attachments:** real file type versus the name, anything that can run a
   program or script, disguised names, Office macros, command fields and
   remote templates, PDF scripts and links (including ones hidden in
-  compressed parts), web-page files with code, certificates, and what a
+  compressed parts), links inside Word, Excel, PowerPoint and rich-text
+  files (current and older formats), web-page files with code, certificates, and what a
   shortcut file would run. Files inside zip archives are opened in memory
   and checked the same way, including a zip inside a zip. A locked file sent
   with its password in the email is High risk. Files it cannot look inside
   are listed as not checked.
 - **QR codes:** read without being scanned, and checked like any other link.
-  Found in pictures in the email, inside Word, Excel and PowerPoint files and
-  inside PDFs; several codes in one picture; a code cut into pieces across
-  neighbouring pictures; and a code drawn out of table cells or block
-  characters instead of a picture.
+  Found in pictures in the email (PNG, JPEG, GIF, BMP, WebP and most TIFF),
+  in pictures inside Word, Excel, PowerPoint and rich-text files (current and
+  older formats) and inside PDFs; several codes in one picture; a code cut
+  into pieces across neighbouring pictures; a code drawn out of table cells
+  or block characters; and a code drawn out of filled shapes in an SVG file
+  or on a PDF page instead of being stored as a picture.
 - **Attached emails and invitations:** their links and attachments are
   checked too, including calendar files attached as ordinary files.
 - **Wording:** instructions to run a command yourself.
@@ -43,9 +46,11 @@ with a Microsoft 365 mailbox.
 - Recognise known malware by signature, or see what a file does when run.
 - Read text inside images.
 - Read QR codes in pictures the email loads from the internet (it never fetches
-  anything, and says nothing about them), QR codes drawn
-  as shapes inside a PDF rather than stored as a picture, or codes too blurry
-  or stylised to decode. A QR code it cannot read looks the same as no QR code.
+  anything, and says nothing about them), codes in fax-compressed TIFF or
+  Windows metafile (EMF/WMF) pictures, codes drawn with lines or curves
+  rather than filled shapes, or codes too blurry or stylised to decode. In
+  older Office files (.doc, .xls, .ppt) a picture stored in scattered pieces
+  is missed. A QR code it cannot read looks the same as no QR code.
 - Look inside RAR, 7-Zip or password-protected archives (it flags them).
 - Look inside saved Outlook messages (.msg).
 - Tell whether a real, working website is a fake sign-in page.
@@ -69,6 +74,8 @@ Everything runs on your own device, inside Outlook.
 - The email and its attachments are never sent anywhere.
 - Attachments are inspected as raw data. Nothing is opened, displayed or run.
   Pictures are decoded off-screen to look for QR codes and are never shown.
+  Drawings (SVG files, PDF pages) are read as lists of shapes and painted
+  onto a blank grid in memory; they are never displayed either.
 - Links are read as text. None is ever visited.
 - The published site only serves the panel's code. The one outside script is
   Microsoft's own Office.js, which Outlook requires.

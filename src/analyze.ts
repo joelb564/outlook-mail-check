@@ -12,6 +12,10 @@ import { checkPdf, pdfLinks } from './checks/pdf';
 import { extractPdfImages } from './checks/pdf-images';
 import { readAllQr, stitch, type Pixels } from './checks/qr';
 import { bodyQrTexts } from './checks/qr-body';
+import { carveImages, rtfImages } from './checks/carve';
+import { legacyOfficeLinks, officeLinks, rtfLinks } from './checks/doc-links';
+import { decodeTiff, isTiff } from './checks/tiff';
+import { embeddedPictures, pdfVectorPixels, svgPixels } from './checks/vector';
 import { checkRtf } from './checks/rtf';
 import { checkSender } from './checks/sender';
 import { readShortcut } from './checks/shortcut';
@@ -165,6 +169,11 @@ function scanPixels(name: string, pictures: Pixels[], out: Collected): boolean {
   return texts.size > 0;
 }
 
+function looksLikeSvg(bytes: Uint8Array): boolean {
+  if (bytes[0] !== 0x3c && bytes[0] !== 0xef && bytes[0] !== 0x20 && bytes[0] !== 0x0a && bytes[0] !== 0x0d) return false;
+  return /<svg[\s>]/i.test(new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, 2048)));
+}
+
 /** Decode pictures and look for QR codes in them. Pictures with none are offered to `gallery` for the split-code check. */
 async function checkQrImages(
   name: string,
@@ -174,13 +183,24 @@ async function checkQrImages(
   gallery?: GalleryPicture[],
 ): Promise<void> {
   const decode = context.options.decodeImage;
-  if (!decode) return;
   for (const image of images) {
+    const tiff = isTiff(image);
+    const svg = !tiff && looksLikeSvg(image);
+    if (!tiff && !svg && !decode) continue;
     if (!takeImageSlot(name, context, out)) return;
     let frames: Pixels[] = [];
     try {
-      const decoded = await decode(image);
-      frames = decoded ? (Array.isArray(decoded) ? decoded : [decoded]) : [];
+      if (tiff) {
+        // Browsers cannot decode TIFF, so it is decoded here.
+        const decoded = decodeTiff(image);
+        frames = decoded ? [decoded] : [];
+      } else if (svg) {
+        // An SVG is a drawing written as text. It is read as data and never shown.
+        frames = svgPixels(new TextDecoder('utf-8', { fatal: false }).decode(image.subarray(0, MAX_HTML_BYTES)));
+      } else if (decode) {
+        const decoded = await decode(image);
+        frames = decoded ? (Array.isArray(decoded) ? decoded : [decoded]) : [];
+      }
     } catch {
       // A picture that will not decode simply has no readable QR code.
     }
@@ -233,12 +253,37 @@ function checkSplitQr(gallery: GalleryPicture[], out: Collected): void {
   }
 }
 
+/** Check the links found inside a document, and list the first few. */
+function listDocumentLinks(name: string, hrefs: string[], out: Collected): void {
+  hrefs.forEach((href, index) => {
+    const result = checkUrl(href, '');
+    out.findings.push(...result.findings.map((f) => ({ ...f, area: 'attachment' as const, subject: name })));
+    if (result.domain) out.domains.add(result.domain);
+    if (index < MAX_LISTED_PDF_LINKS) out.links.push(linkTarget(`(link inside ${name})`, result));
+  });
+  if (hrefs.length > MAX_LISTED_PDF_LINKS) {
+    out.links.push({ text: `(and ${hrefs.length - MAX_LISTED_PDF_LINKS} more links inside ${name})`, url: '', host: name });
+  }
+}
+
+/** Look for QR codes drawn out of shapes rather than stored as a picture. */
+function scanDrawings(name: string, draw: () => Pixels[], context: Context, out: Collected): void {
+  if (Date.now() >= context.qrDeadline) return;
+  let drawn: Pixels[] = [];
+  try {
+    drawn = draw();
+  } catch {
+    // A drawing that cannot be read simply has no readable QR code.
+  }
+  scanPixels(name, drawn.filter(() => takeImageSlot(name, context, out)), out);
+}
+
 function officeImages(bytes: Uint8Array): Uint8Array[] {
   const entries = listZip(bytes)?.entries ?? [];
   const images: Uint8Array[] = [];
   for (const entry of entries) {
     if (images.length >= MAX_IMAGES_PER_DOCUMENT) break;
-    if (!/(^|\/)media\/[^/]+\.(png|jpe?g|gif)$/i.test(entry.name)) continue;
+    if (!/(^|\/)media\/[^/]+\.(png|jpe?g|gif|bmp|webp|tiff?|svg)$/i.test(entry.name)) continue;
     const content = readZipEntry(bytes, entry.name);
     if (content) images.push(content);
   }
@@ -397,26 +442,23 @@ async function checkFile(
     local.notChecked.push({ subject: att.name, reason: 'Saved Outlook messages (.msg) cannot be looked inside.' });
   } else if (sniffed === 'ole') {
     findings.push(...checkOffice(att));
+    listDocumentLinks(att.name, legacyOfficeLinks(bytes), local);
+    await checkQrImages(att.name, carveImages(bytes, MAX_IMAGES_PER_DOCUMENT), context, local);
   } else if (sniffed === 'pdf') {
     findings.push(...checkPdf(att));
-    const inside = pdfLinks(att);
-    inside.forEach((href, index) => {
-      const result = checkUrl(href, '');
-      findings.push(...result.findings);
-      if (result.domain) local.domains.add(result.domain);
-      if (index < MAX_LISTED_PDF_LINKS) local.links.push(linkTarget(`(link inside ${att.name})`, result));
-    });
-    if (inside.length > MAX_LISTED_PDF_LINKS) {
-      local.links.push({ text: `(and ${inside.length - MAX_LISTED_PDF_LINKS} more links inside ${att.name})`, url: '', host: att.name });
-    }
+    listDocumentLinks(att.name, pdfLinks(att), local);
     const pictures = extractPdfImages(bytes);
     scanPixels(att.name, pictures.rasters.filter(() => takeImageSlot(att.name, context, local)), local);
     await checkQrImages(att.name, pictures.jpegs, context, local);
+    scanDrawings(att.name, () => pdfVectorPixels(bytes), context, local);
   } else if (sniffed === 'rtf') {
     findings.push(...checkRtf(att));
+    listDocumentLinks(att.name, rtfLinks(bytes), local);
+    await checkQrImages(att.name, rtfImages(bytes, MAX_IMAGES_PER_DOCUMENT), context, local);
   } else if (sniffed === 'zip') {
     if (isOfficeZip(att, bytes)) {
       findings.push(...checkOffice(att));
+      listDocumentLinks(att.name, officeLinks(bytes), local);
       await checkQrImages(att.name, officeImages(bytes), context, local);
     } else {
       const archive = checkArchive(att);
@@ -432,6 +474,9 @@ async function checkFile(
     findings.push(...inside.findings.map((f) => ({ ...f, area: 'attachment' as const })));
     inside.domains.forEach((d) => local.domains.add(d));
     local.links.push(...inside.links.slice(0, MAX_LISTED_PDF_LINKS).map((l) => ({ ...l, text: `${l.text || '(image or button)'} (inside ${att.name})` })));
+    // A QR code drawn out of shapes, or a picture stored in the page as text.
+    scanDrawings(att.name, () => svgPixels(page), context, local);
+    await checkQrImages(att.name, embeddedPictures(page, MAX_IMAGES_PER_DOCUMENT), context, local);
   } else if (isUninspectedArchive(att.name, sniffed)) {
     findings.push({
       id: 'archive-uninspected',
@@ -440,7 +485,7 @@ async function checkFile(
       subject: att.name,
       reason: 'This kind of archive cannot be looked inside, so whatever it contains was not checked.',
     });
-  } else if (sniffed === 'png' || sniffed === 'jpeg' || sniffed === 'gif') {
+  } else if (sniffed === 'png' || sniffed === 'jpeg' || sniffed === 'gif' || sniffed === 'bmp' || sniffed === 'webp' || sniffed === 'tiff') {
     await checkQrImages(att.name, [bytes], context, local, gallery);
   } else {
     inspected = PLAIN_EXT.has(ext) || DANGEROUS_EXT.has(ext);

@@ -50,9 +50,9 @@ async function gifFrames(bytes: Uint8Array): Promise<Pixels[] | null> {
 }
 
 /**
- * Turn PNG, JPEG or GIF bytes into raw pixels using the browser's own image
- * decoder, off-screen. The picture is never added to the page. Only called
- * for those three formats, never for SVG or anything that can carry code.
+ * Turn PNG, JPEG, GIF, BMP or WebP bytes into raw pixels using the browser's
+ * own image decoder, off-screen. The picture is never added to the page. Only
+ * called for those formats, never for SVG or anything that can carry code.
  */
 export async function decodeImage(bytes: Uint8Array): Promise<Pixels | Pixels[] | null> {
   if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {

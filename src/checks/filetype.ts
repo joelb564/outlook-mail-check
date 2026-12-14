@@ -2,7 +2,7 @@ import type { AttachmentInput, Finding } from '../types';
 
 export type Sniffed =
   | 'exe' | 'zip' | 'ole' | 'pdf' | 'rtf' | 'png' | 'jpeg' | 'gif' | 'iso' | 'lnk' | 'html'
-  | 'onenote' | 'cab' | 'rar' | '7z' | 'gzip' | 'xz' | 'bzip2' | 'unknown';
+  | 'onenote' | 'cab' | 'rar' | '7z' | 'gzip' | 'xz' | 'bzip2' | 'bmp' | 'webp' | 'tiff' | 'unknown';
 
 /**
  * Extensions for files that can run a program, script or command, install
@@ -72,7 +72,7 @@ const DESCRIPTION: Record<Sniffed, string> = {
   rtf: 'a rich-text document', png: 'a PNG image', jpeg: 'a JPEG image', gif: 'a GIF image',
   iso: 'a disc image', lnk: 'a Windows shortcut', html: 'a web page', onenote: 'a OneNote notebook',
   cab: 'a Windows installer archive', rar: 'a RAR archive', '7z': 'a 7-Zip archive', gzip: 'a gzip archive',
-  xz: 'an XZ archive', bzip2: 'a bzip2 archive', unknown: 'an unrecognised format',
+  xz: 'an XZ archive', bzip2: 'a bzip2 archive', bmp: 'a BMP image', webp: 'a WebP image', tiff: 'a TIFF image', unknown: 'an unrecognised format',
 };
 
 function startsWith(bytes: Uint8Array, signature: number[], offset = 0): boolean {
@@ -102,6 +102,10 @@ export function sniffType(bytes: Uint8Array): Sniffed {
   if (startsWith(bytes, [0x1f, 0x8b])) return 'gzip';
   if (startsWith(bytes, [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00])) return 'xz';
   if (startsWith(bytes, [0x42, 0x5a, 0x68])) return 'bzip2';
+  if (startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) || startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])) return 'tiff';
+  if (startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)) return 'webp';
+  // "BM" alone could be the start of ordinary text; a real BMP also has four zero bytes and a known header size.
+  if (startsWith(bytes, [0x42, 0x4d]) && startsWith(bytes, [0, 0, 0, 0], 6) && [12, 40, 52, 56, 64, 108, 124].includes(bytes[14]) && startsWith(bytes, [0, 0, 0], 15)) return 'bmp';
   const head = ascii(bytes, 0, 1024);
   if (head.startsWith('GIF87a') || head.startsWith('GIF89a')) return 'gif';
   if (head.startsWith('{\\rtf')) return 'rtf';

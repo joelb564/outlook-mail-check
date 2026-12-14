@@ -157,6 +157,61 @@ write('17-qr-in-document-test.docx', zipSync({
   'word/media/image1.png': qrPng('http://192.0.2.7/qr-in-document'),
 }));
 
+// 18. A Word document with a clickable link to a reserved test address, and an ordinary link.
+write('18-link-in-document-test.docx', zipSync({
+  '[Content_Types].xml': xml('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+    '<Default Extension="xml" ContentType="application/xml"/>' +
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
+  '_rels/.rels': xml('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
+  'word/_rels/document.xml.rels': xml('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="http://192.0.2.7/document-link" TargetMode="External"/>' +
+    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://www.example.org/" TargetMode="External"/></Relationships>'),
+  'word/document.xml': xml('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' +
+    '<w:p><w:r><w:t xml:space="preserve">MAIL CHECK TEST FILE. </w:t></w:r><w:hyperlink r:id="rId1"><w:r><w:t>View your invoice</w:t></w:r></w:hyperlink>' +
+    '<w:r><w:t xml:space="preserve"> or read </w:t></w:r><w:hyperlink r:id="rId2"><w:r><w:t>an ordinary page</w:t></w:r></w:hyperlink></w:p></w:body></w:document>'),
+}));
+
+// 19. A rich-text file with a link to a reserved test address.
+write('19-link-test.rtf', strToU8('{\\rtf1\\ansi MAIL CHECK TEST FILE. {\\field{\\*\\fldinst{HYPERLINK "http://192.0.2.7/rtf-link"}}{\\fldrslt{View your invoice}}}}'));
+
+// 20 and 21. A QR code drawn out of shapes instead of stored as a picture: as an SVG file, and on a PDF page.
+function qrRuns(text) {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const runs = [];
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      if (!qr.isDark(y, x)) continue;
+      let w = 1;
+      while (x + w < n && qr.isDark(y, x + w)) w++;
+      runs.push({ x, y, w });
+      x += w;
+    }
+  }
+  return { runs, n };
+}
+{
+  const { runs, n } = qrRuns('http://192.0.2.7/drawn-svg');
+  const size = (n + 8) * 4;
+  write('20-drawn-qr-test.svg', strToU8(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size * 2}" height="${size * 2}">` +
+    `<rect width="${size}" height="${size}" fill="#ffffff"/><path fill="#000000" d="${runs.map((s) => `M${16 + s.x * 4} ${16 + s.y * 4}h${s.w * 4}v4h-${s.w * 4}z`).join('')}"/></svg>`));
+}
+{
+  const { runs, n } = qrRuns('http://192.0.2.7/drawn-pdf');
+  const content = `BT /F1 14 Tf 72 760 Td (MAIL CHECK TEST FILE. Scan the code below.) Tj ET\nq 1 0 0 1 72 500 cm 0 g\n` +
+    runs.map((s) => `${s.x * 5} ${(n - 1 - s.y) * 5} ${s.w * 5} 5 re f`).join('\n') + '\nQ\n';
+  write('21-drawn-qr-test.pdf', strToU8(
+    '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n' +
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n' +
+    `4 0 obj\n<< /Length ${content.length} >>\nstream\n${content}endstream\nendobj\n` +
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n'));
+}
+
 // The test email body: every address is reserved for testing and leads nowhere.
 write('test-email-body.html', strToU8(`<p>Mail Check test email. Every link below is a harmless test address.</p>
 <ul>
