@@ -92,3 +92,21 @@ describe('checkFileType', () => {
     expect(() => run('empty.pdf', new Uint8Array())).not.toThrow();
   });
 });
+
+describe('naming the real type of a disguised file', () => {
+  const disguised = (name: string, head: number[]) => {
+    const bytes = Uint8Array.from([...head, ...new Array(40).fill(0x20)]);
+    return checkFileType({ name, size: bytes.length, isInline: false, kind: 'file', bytes }).find((f) => f.id === 'type-disguised-exe')?.reason;
+  };
+  it('says a disguised program is really an .exe file', () => {
+    expect(disguised('Invoice.pdf', [0x4d, 0x5a])).toBe('This is really a Windows program (an .exe file), hidden behind a .pdf name.');
+  });
+  it('names the real ending for shortcuts, installer archives and notebooks too', () => {
+    expect(disguised('photo.png', [0x4c, 0, 0, 0, 1, 0x14, 2, 0])).toContain('a Windows shortcut (a .lnk file), hidden behind a .png name');
+    expect(disguised('notes.txt', [0x4d, 0x53, 0x43, 0x46])).toContain('a Windows installer archive (a .cab file)');
+    expect(disguised('notes.docx', [0xe4, 0x52, 0x5c, 0x7b, 0x8c, 0xd8, 0xa7, 0x4d])).toContain('a OneNote notebook (a .one file)');
+  });
+  it('still reads naturally when the file has no ending at all', () => {
+    expect(disguised('Invoice', [0x4d, 0x5a])).toBe('This is really a Windows program (an .exe file), hidden behind an unmarked name.');
+  });
+});

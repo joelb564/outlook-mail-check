@@ -158,6 +158,11 @@ const HIDDEN_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/;
 /** A run of spaces (or similar) before the final extension pushes it out of view. */
 const PADDED_EXTENSION = /[\s\u00A0_]{5,}\.[^.\s]+$|[.\s]$/;
 
+/** The ending a disguised file would normally carry, so the report can name what it really is. */
+const REAL_ENDING: Partial<Record<Sniffed, string>> = {
+  exe: 'an .exe file', lnk: 'a .lnk file', iso: 'an .iso file', onenote: 'a .one file', cab: 'a .cab file',
+};
+
 /** Content that is really a program, shortcut or container, whatever the name says. */
 const DISGUISABLE: ReadonlySet<Sniffed> = new Set<Sniffed>(['exe', 'lnk', 'iso', 'onenote', 'cab']);
 const UNINSPECTED_SNIFFED: ReadonlySet<Sniffed> = new Set<Sniffed>(['rar', '7z', 'gzip', 'xz', 'bzip2']);
@@ -198,7 +203,7 @@ export function checkFileType(att: AttachmentInput): Finding[] {
 
   const disguised = DISGUISABLE.has(sniffed) && !DANGEROUS_EXT.has(ext);
   if (disguised) {
-    add('type-disguised-exe', 'high', `This is really ${DESCRIPTION[sniffed]}, hidden behind a${ext ? ` .${ext}` : 'n unmarked'} name.`);
+    add('type-disguised-exe', 'high', `This is really ${DESCRIPTION[sniffed]} (${REAL_ENDING[sniffed] ?? 'a different kind of file'}), hidden behind a${ext ? ` .${ext}` : 'n unmarked'} name.`);
   } else if (sniffed === 'rtf' && (ext === 'doc' || ext === 'docx')) {
     add('type-rtf', 'suspicious', 'This is a rich-text file named as a Word document, a format often used in attacks.');
   } else {
