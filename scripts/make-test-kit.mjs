@@ -131,6 +131,32 @@ write('15-certificate-test.cer', strToU8('MAIL CHECK TEST FILE. Not a certificat
 // 16. A binary Excel workbook with the macro marker.
 write('16-macro-test.xlsb', zipSync({ '[Content_Types].xml': types, 'xl/workbook.bin': strToU8('MAIL CHECK TEST FILE.'), 'xl/vbaProject.bin': strToU8('MAIL CHECK TEST FILE. Marker only: Workbook_Open. This is not a macro.') }));
 
+// 17. A Word document with a QR code picture inside it. Opens in Word; the code leads to a reserved test address.
+const xml = (text) => strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + text);
+write('17-qr-in-document-test.docx', zipSync({
+  '[Content_Types].xml': xml('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+    '<Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>' +
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'),
+  '_rels/.rels': xml('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'),
+  'word/_rels/document.xml.rels': xml('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>'),
+  'word/document.xml': xml('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+    'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+    'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>' +
+    '<w:p><w:r><w:t>MAIL CHECK TEST FILE. Scan the code below to view your document.</w:t></w:r></w:p>' +
+    '<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="1905000" cy="1905000"/>' +
+    '<wp:docPr id="1" name="Picture 1"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    '<pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="image1.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    '<pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+    '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="1905000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
+    '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:body></w:document>'),
+  'word/media/image1.png': qrPng('http://192.0.2.7/qr-in-document'),
+}));
+
 // The test email body: every address is reserved for testing and leads nowhere.
 write('test-email-body.html', strToU8(`<p>Mail Check test email. Every link below is a harmless test address.</p>
 <ul>
