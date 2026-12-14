@@ -1,5 +1,6 @@
 import { unzipSync } from 'fflate';
 import type { AttachmentInput, Finding } from '../types';
+import { readOleStream } from './cfb';
 import { sniffType } from './filetype';
 
 /** Archive members larger than this are never decompressed. */
@@ -137,6 +138,31 @@ function checkModern(att: AttachmentInput, bytes: Uint8Array): Finding[] {
   return findings;
 }
 
+/**
+ * The sheets listed in an older Excel workbook (.xls). The workbook is a run
+ * of records, each a two-byte kind and a two-byte length; the list of sheets
+ * comes first, and each sheet says whether it is a worksheet, a chart or an
+ * old-style (Excel 4.0) macro sheet.
+ */
+function legacyExcelSheets(bytes: Uint8Array): { macroSheet: boolean; macroSheetHidden: boolean; locked: boolean } | null {
+  const book = readOleStream(bytes, ['Workbook', 'Book']);
+  if (!book || book.length < 8 || book[0] !== 0x09 || book[1] !== 0x08) return null;
+  const result = { macroSheet: false, macroSheetHidden: false, locked: false };
+  for (let at = 0, records = 0; at + 4 <= book.length && records < 200_000; records++) {
+    const kind = book[at] | (book[at + 1] << 8);
+    const length = book[at + 2] | (book[at + 3] << 8);
+    if (kind === 0x0a) break; // end of the workbook's opening section
+    if (kind === 0x2f) result.locked = true;
+    // In a locked workbook the sheet details are scrambled, so they cannot be trusted either way.
+    if (kind === 0x85 && length >= 6 && !result.locked && book[at + 9] === 1) {
+      result.macroSheet = true;
+      if ((book[at + 8] & 3) !== 0) result.macroSheetHidden = true;
+    }
+    at += 4 + length;
+  }
+  return result;
+}
+
 function checkLegacy(att: AttachmentInput, bytes: Uint8Array): Finding[] {
   const findings: Finding[] = [];
   const add = (id: string, severity: Finding['severity'], reason: string) =>
@@ -147,6 +173,17 @@ function checkLegacy(att: AttachmentInput, bytes: Uint8Array): Finding[] {
   }
   if (indexOfBytes(bytes, 'DDEAUTO') !== -1 || indexOfBytes(bytes, utf16le('DDEAUTO')) !== -1) {
     add('office-dde', 'high', 'Contains a field that runs a command on your computer when the document is opened.');
+  }
+  const sheets = legacyExcelSheets(bytes);
+  if (sheets?.locked && !findings.some((f) => f.id === 'office-encrypted')) {
+    add('office-encrypted', 'suspicious', 'The workbook is password-protected, so its contents could not be checked.');
+  }
+  if (sheets?.macroSheet) {
+    add(
+      'office-xlm-macro',
+      'high',
+      `Contains an old-style Excel macro sheet, a hidden way to run commands that is rarely used legitimately.${sheets.macroSheetHidden ? ' The sheet is hidden from view.' : ''}`,
+    );
   }
   if (indexOfBytes(bytes, utf16le('_VBA_PROJECT')) !== -1) {
     if (hasAutorunMarker(bytes)) {

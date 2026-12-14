@@ -212,6 +212,32 @@ function qrRuns(text) {
     '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n'));
 }
 
+// 25. An older Excel workbook (.xls) that lists an old-style (Excel 4.0) macro sheet, hidden. The sheet itself is absent: only the listing is there.
+{
+  const rec = (id, data) => [id & 0xff, id >> 8, data.length & 0xff, data.length >> 8, ...data];
+  const sheet = (name, type, hidden) => rec(0x85, [0, 0, 0, 0, hidden, type, name.length, 0, ...Buffer.from(name, 'latin1')]);
+  const note = rec(0x31, [...Buffer.from('MAIL CHECK TEST FILE. ', 'latin1')]);
+  const book = Buffer.from([...rec(0x809, [0, 6, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), ...Array.from({ length: 200 }, () => note).flat(), ...sheet('Sheet1', 0, 0), ...sheet('Macro1', 1, 2), ...rec(0x0a, [])]);
+  const sectors = Math.ceil(book.length / 512);
+  const file = Buffer.alloc(512 * (3 + sectors));
+  Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).copy(file);
+  file.writeUInt16LE(0x3e, 24); file.writeUInt16LE(3, 26); file.writeUInt16LE(0xfffe, 28); file.writeUInt16LE(9, 30); file.writeUInt16LE(6, 32);
+  file.writeUInt32LE(1, 44); file.writeUInt32LE(1, 48); file.writeUInt32LE(4096, 56); file.writeUInt32LE(0xfffffffe, 60); file.writeUInt32LE(0xfffffffe, 68);
+  for (let i = 0; i < 109; i++) file.writeUInt32LE(i === 0 ? 0 : 0xffffffff, 76 + i * 4);
+  for (let i = 0; i < 128; i++) file.writeUInt32LE(0xffffffff, 512 + i * 4);
+  file.writeUInt32LE(0xfffffffd, 512); file.writeUInt32LE(0xfffffffe, 516);
+  for (let i = 0; i < sectors; i++) file.writeUInt32LE(i === sectors - 1 ? 0xfffffffe : 3 + i, 512 + (2 + i) * 4);
+  const entry = (at, name, type, start, size, child) => {
+    file.write(name, at, 'utf16le'); file.writeUInt16LE((name.length + 1) * 2, at + 64); file[at + 66] = type; file[at + 67] = 1;
+    file.writeUInt32LE(0xffffffff, at + 68); file.writeUInt32LE(0xffffffff, at + 72); file.writeUInt32LE(child, at + 76);
+    file.writeUInt32LE(start, at + 116); file.writeUInt32LE(size, at + 120);
+  };
+  entry(1024, 'Root Entry', 5, 0xfffffffe, 0, 1);
+  entry(1152, 'Workbook', 2, 2, book.length, 0xffffffff);
+  book.copy(file, 1536);
+  write('25-old-macro-sheet-test.xls', file);
+}
+
 // The test email body: every address is reserved for testing and leads nowhere.
 write('test-email-body.html', strToU8(`<p>Mail Check test email. Every link below is a harmless test address.</p>
 <ul>

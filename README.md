@@ -22,7 +22,8 @@ with a Microsoft 365 mailbox.
 - **Where the links go:** every link's real destination is listed as plain
   text, grouped by site, so you never need to hover over a link in the email.
 - **Attachments:** real file type versus the name, anything that can run a
-  program or script, disguised names, Office macros, command fields and
+  program or script, disguised names, Office macros (including old-style
+  Excel 4.0 macro sheets, in current and older workbooks), command fields and
   remote templates, PDF scripts and links (including ones hidden in
   compressed parts), links inside Word, Excel, PowerPoint and rich-text
   files (current and older formats), web-page files with code, certificates, and what a
